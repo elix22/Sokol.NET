@@ -47,8 +47,11 @@ public sealed class BoxLayout : ILayout
         bool vertical = Orientation == Orientation.Vertical;
         bool first = true;
 
-        foreach (var child in parent.Children)
+        // (indexed: a foreach over IReadOnlyList boxes an enumerator - garbage on every layout, every frame)
+        var kids = parent.Children;
+        for (int k = 0; k < kids.Count; k++)
         {
+            var child = kids[k];
             if (!child.Visible) continue;
             if (!first) main += Spacing;
             first = false;
@@ -91,14 +94,19 @@ public sealed class BoxLayout : ILayout
             finalRect.Width  - pad.Horizontal,
             finalRect.Height - pad.Vertical);
 
-        // Collect visible children and their preferred sizes.
-        var children = new List<(Widget w, float mainSize, float crossSize)>();
+        // Collect visible children and their preferred sizes - in a list rented from a per-thread pool (a new list on every
+        // layout, every frame, was the GUI's biggest garbage source; a pool, not one field, so nested arranges stay safe).
+        var children = RentList();
+        try
+        {
         float totalMain = 0f;
         int expandCount = 0;
         bool first = true;
 
-        foreach (var child in parent.Children)
+        var kids = parent.Children;
+        for (int k = 0; k < kids.Count; k++)
         {
+            var child = kids[k];
             if (!child.Visible) continue;
             if (!first) totalMain += Spacing;
             first = false;
@@ -125,8 +133,9 @@ public sealed class BoxLayout : ILayout
         if (rtlH)
             cursor = inner.Right - Margin.Right;
 
-        foreach (var (child, mainSize, crossSize) in children)
+        for (int k = 0; k < children.Count; k++)
         {
+            var (child, mainSize, crossSize) = children[k];
             float cm = child.Margin.Left;
             float cmt = child.Margin.Top;
             float childMarginMain = vertical ? child.Margin.Vertical : child.Margin.Horizontal;
@@ -195,5 +204,21 @@ public sealed class BoxLayout : ILayout
             else
                 cursor += actualMain + Spacing;
         }
+        }
+        finally { ReturnList(children); }
+    }
+
+    [ThreadStatic] static Stack<List<(Widget w, float mainSize, float crossSize)>>? _listPool;
+
+    static List<(Widget w, float mainSize, float crossSize)> RentList()
+    {
+        var pool = _listPool ??= new Stack<List<(Widget w, float mainSize, float crossSize)>>();
+        return pool.Count > 0 ? pool.Pop() : new List<(Widget w, float mainSize, float crossSize)>();
+    }
+
+    static void ReturnList(List<(Widget w, float mainSize, float crossSize)> list)
+    {
+        list.Clear();                                    // (drops the widget references: nothing kept alive by the pool)
+        (_listPool ??= new Stack<List<(Widget w, float mainSize, float crossSize)>>()).Push(list);
     }
 }

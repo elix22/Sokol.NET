@@ -366,8 +366,10 @@ public sealed class Screen : Widget
         // if (logLayout)
         //     Sokol.SLog.Info($"GUI.Layout[{DbgFrame}]: filling {Children.Count} root children to {width:F0}x{height:F0}", "Sokol.GUI");
 
-        foreach (var child in Children)
+        var roots = Children;                            // (indexed: a foreach over IReadOnlyList allocates every frame)
+        for (int k = 0; k < roots.Count; k++)
         {
+            var child = roots[k];
             child.Bounds = new Rect(0, 0, width, height);
             child.PerformLayout(Renderer, true);
             // if (logLayout)
