@@ -1357,7 +1357,7 @@ public static extern b2Manifold b2CollideChainSegmentAndPolygon(in b2ChainSegmen
 [StructLayout(LayoutKind.Sequential)]
 public struct b2DynamicTree
 {
-// FIXME: nodes: struct b2TreeNode *;
+    public IntPtr nodes;
     public int root;
     public int nodeCount;
     public int nodeCapacity;
@@ -1723,8 +1723,8 @@ public struct b2WorldDef
     public float contactDampingRatio;
     public float contactSpeed;
     public float maximumLinearSpeed;
-// FIXME: frictionCallback: b2FrictionCallback *;
-// FIXME: restitutionCallback: b2RestitutionCallback *;
+    public IntPtr frictionCallback;
+    public IntPtr restitutionCallback;
 #if WEB
     private byte _enableSleep;
     public bool enableSleep { get => _enableSleep != 0; set => _enableSleep = value ? (byte)1 : (byte)0; }
@@ -1744,8 +1744,8 @@ public struct b2WorldDef
     [M(U.I1)] public bool enableContactSoftening;
 #endif
     public int workerCount;
-// FIXME: enqueueTask: b2EnqueueTaskCallback *;
-// FIXME: finishTask: b2FinishTaskCallback *;
+    public IntPtr enqueueTask;
+    public IntPtr finishTask;
     public void* userTaskContext;
     public void* userData;
     public int internalValue;
