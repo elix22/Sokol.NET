@@ -258,6 +258,9 @@ public static unsafe class Shell
 #endif
         s_w = sapp_widthf() / s_dpi;
         s_h = sapp_heightf() / s_dpi;
+        // Pointer and touch events must be scaled like the drawing: the GUI's router otherwise takes 1.0 on Android
+        // (sapp_dpi_scale is unreliable there), and every tap then landed far right of the widget touched.
+        s_screen.PointerScale = s_dpi;
 
         FrameProfiler.Begin(FrameProfiler.Phase.UiBuild);
         Layout(context);
@@ -709,7 +712,7 @@ public static unsafe class Shell
     static void BuildMenu()
     {
         var ctx = SampleHost.Context;
-        s_menu = new MenuBar();
+        s_menu = new MenuBar { ShowCheckBoxes = true };
 
         var sim = s_menu.AddMenu("Sim");
         sim.Items.Add(Item("Pause", () => ctx.pause = !ctx.pause, "P", () => ctx.pause));
@@ -721,7 +724,11 @@ public static unsafe class Shell
         sim.Items.Add(Sep());
         sim.Items.Add(Item("Reset Profile", () => ctx.sample?.ResetProfile()));
         sim.Items.Add(Item("Dump Mem Stats", () => { if (ctx.sample != null) b3World_DumpMemoryStats(ctx.sample.m_worldId); }));
-#if !WEB && !__ANDROID__ && !__IOS__
+#if __ANDROID__
+        // Android: this repo's sokol_app finishes the activity on quit (iOS apps do not quit themselves; web has no quit)
+        sim.Items.Add(Sep());
+        sim.Items.Add(Item("Quit", () => sapp_request_quit()));
+#elif !WEB && !__IOS__
         sim.Items.Add(Sep());
         sim.Items.Add(Item("Quit", () => sapp_request_quit(), "Ctrl+Q"));
 #endif

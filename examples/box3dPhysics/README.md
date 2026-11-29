@@ -86,7 +86,7 @@ update retained Sokol.GUI widgets.
 
 | Area | Native | This port |
 |---|---|---|
-| UI | Dear ImGui | Sokol.GUI shell; same panels and controls, fits a phone screen, windows draggable |
+| UI | Dear ImGui | Sokol.GUI shell; same panels and controls, fits a phone screen: windows draggable, menus that do not fit scroll (wheel, finger drag, scroll bar), toggles shown as check boxes; Quit in the Sim menu on desktop and Android |
 | Graphics backends | Desktop (Metal, D3D11, GL 4.5) | Same, plus WebGL2 (web) and GLES 3 (Android) through per-instance vertex buffers instead of storage buffers |
 | Frame pacing | Desktop limiter | Vsync on every platform; the simulation advances at its own rate (`hertz`) independently of the display, so a 120 Hz screen draws at 120 fps while the simulation steps at 60 |
 | Resolution | Full | Phones render the 3D view at about 0.9 megapixels and stretch it to the screen (GUI stays sharp); adjustable under Render > Render Scale |
@@ -104,8 +104,7 @@ sweep mode and must finish without an exception, a Sokol validation error or a c
 | macOS (Metal) | Apple M5 Max | 208 / 208; frames compared pixel by pixel with the native app: mean difference ≤ 1.3 / 255, except time-seeded (Rough Mesh Drop) and chaotic (Junkyard) samples |
 | Web (WebGL2) | Headless Chrome | 208 / 208, no Sokol errors |
 | iOS (Metal) | iPhone SE 2nd gen (iOS 26), iPhone 7 and 6s (iOS 15) | 208 / 208 each |
-| Android (GLES 3) | Galaxy Z Flip4, Galaxy A71, two Galaxy Tab A8, a Xiaomi phone (4 GB) | 208 / 208 each |
-| Android (GLES 3) | Redmi 6A (2 GB, low end) | sweep in progress at the time of this commit |
+| Android (GLES 3) | Galaxy Z Flip4, Galaxy A71, two Galaxy Tab A8, a Xiaomi phone (4 GB), Redmi 6A (2 GB, low end) | 208 / 208 each |
 
 Desktop performance on the M5 Max (Debug build, 1600 × 900 window): 120 fps on the 120 Hz display with the
 simulation at 60 steps per second; the Candy Cups benchmark steps in about 2 ms, the GUI costs about 1 ms per frame

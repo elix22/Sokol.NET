@@ -311,7 +311,8 @@ public static unsafe class Automation
                 ctx.showUI = parts.Length < 2 || parts[1] != "0";
                 return "ok";
             case "shot":
-                s_pendingShot = parts[1];
+                // a relative path goes to the data folder (on iOS the app's own Documents folder is not known outside it)
+                s_pendingShot = System.IO.Path.IsPathRooted(parts[1]) ? parts[1] : System.IO.Path.Combine(SampleContext.DataFolder, parts[1]);
                 s_pendingShotReply = reply;
                 return "";
             case "quit":
