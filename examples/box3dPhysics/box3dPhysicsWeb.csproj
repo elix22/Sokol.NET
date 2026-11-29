@@ -1,0 +1,208 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <ImportDirectoryBuildProps Condition="'$(ImportDirectoryBuildProps)' == ''">true</ImportDirectoryBuildProps>
+        <TargetFramework>net10.0</TargetFramework>
+        <OutputType>Exe</OutputType>
+        <TargetOS>browser</TargetOS>
+        <TargetArchitecture>wasm</TargetArchitecture>
+        <RuntimeIdentifier>browser-wasm</RuntimeIdentifier>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <InvariantGlobalization>true</InvariantGlobalization>
+        <WasmBuildNative>true</WasmBuildNative>
+        <RunAOTCompilation>true</RunAOTCompilation>
+        <WasmEnableSIMD>false</WasmEnableSIMD>
+        <WasmEnableJiterpreter>false</WasmEnableJiterpreter>
+        <EmccEnableAssertions>true</EmccEnableAssertions>
+        <EnableAggressiveTrimming>true</EnableAggressiveTrimming>
+        <PublishTrimmed>true</PublishTrimmed>
+        <TrimMode>partial</TrimMode>
+        <WasmAllowUndefinedSymbols>true</WasmAllowUndefinedSymbols>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <DefineConstants>WEB</DefineConstants>
+        <IsWeb>true</IsWeb>
+        <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+        <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+        <!-- Exclude build artifacts from project view -->
+        <DefaultItemExcludes>$(DefaultItemExcludes);obj/**/*;bin/**/*;wwwroot/**/*;scripts/**/*;Android/**/*;ios/**/*;Directory.Build.props;Directory.Build.targets;Directory.Packages.props;*.user;Android.Build.targets;IOS.Build.targets;runtimeconfig.box3dPhysics.json;Source/obj/**/*</DefaultItemExcludes>
+        <HomeDir>$(UserProfile)</HomeDir>
+        <HomeDir Condition="'$(HomeDir)' == ''">$(Home)</HomeDir>
+        <SokolNetHome Condition="Exists('$(HomeDir)/.sokolnet_config/sokolnet_home')">$([System.IO.File]::ReadAllText('$(HomeDir)/.sokolnet_config/sokolnet_home').Trim())</SokolNetHome>
+        <SokolNetHome Condition="'$(SokolNetHome)' == ''">../../</SokolNetHome>
+    </PropertyGroup>
+
+    <Import Project="$(SokolNetHome)/Directory.Build.props" />
+
+    <PropertyGroup>
+      <BuildConfigLower>$(Configuration.ToLower())</BuildConfigLower>
+      <SokolLibPath>$(SokolLibsPath)emscripten/x86/$(BuildConfigLower)/sokol.a</SokolLibPath>
+    </PropertyGroup>
+
+    <!-- Box3D (ext/box3d submodule): the single-threaded emscripten build -->
+    <PropertyGroup>
+      <Box3DLibPath>$(SokolNetHome)/ext/box3d/libs/emscripten/x86/release/box3d.a</Box3DLibPath>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <NativeFileReference Include="$(SokolLibPath)">
+        <Link>libs\sokol.a</Link>
+      </NativeFileReference>
+      <NativeFileReference Include="$(Box3DLibPath)">
+        <Link>libs\box3d.a</Link>
+      </NativeFileReference>
+    </ItemGroup>
+
+    <Target Name="ValidateSokolLib" BeforeTargets="Build">
+      <Error Condition="!Exists('$(SokolLibPath)')" Text="sokol.a not found at $(SokolLibPath). Please build the library using ./scripts/build-web-library.sh" />
+      <Error Condition="!Exists('$(Box3DLibPath)')" Text="box3d.a not found at $(Box3DLibPath). Run git submodule update --init ext/box3d" />
+    </Target>
+
+    <!-- Sokol.GUI (the samples' UI), the Box3D bindings and the FilePicker managed sources (a stub on WEB), as in box3dPhysics.csproj -->
+    <ItemGroup>
+      <Compile Include="../../src/GUI/**/*.cs" />
+      <Compile Include="../../ext/box3d/bindings/csharp/Box3D.cs">
+        <Link>Box3D\Box3D.cs</Link>
+      </Compile>
+      <Compile Include="$(SokolNetHome)/plugins/FilePicker/managed/*.cs">
+        <Link>Plugins\FilePicker\%(Filename)%(Extension)</Link>
+      </Compile>
+    </ItemGroup>
+
+    <PropertyGroup>
+      <HostShaderFolder>web</HostShaderFolder>
+      <ShaderSlang>glsl300es</ShaderSlang>
+    </PropertyGroup>
+
+    <!--
+      Shaders on WebGL2 (no storage buffers, no compute):
+      * shaders/web/*_web.glsl are the per-instance-vertex-attribute variants of the storage-buffer shaders,
+        compiled as glsl300es: these are the programs the web build runs.
+      * The storage-buffer originals and the GTAO compute shaders cannot compile as glsl300es. They are compiled as
+        glsl310es only for their C# types (instance structs, uniform structs, slot constants), which the renderer
+        shares with the desktop build; their shader descs are never created on WEB (GTAO is off without compute).
+      * Everything else (sky, IBL, tone map, highlight outline) compiles as glsl300es unchanged.
+      This target replaces the CompileShaders target of Directory.Build.props for the web project only.
+    -->
+    <ItemDefinitionGroup>
+      <ShaderFiles>
+        <Slang>glsl300es</Slang>
+      </ShaderFiles>
+    </ItemDefinitionGroup>
+
+    <ItemGroup>
+      <WebTypeOnlyShaders Include="shaders/shapes/cube.glsl;shaders/shapes/sphere.glsl;shaders/shapes/capsule.glsl;shaders/shapes/geom.glsl;shaders/shapes/edge.glsl" />
+      <WebTypeOnlyShaders Include="shaders/shapes/shadow_caster_cube.glsl;shaders/shapes/shadow_caster_sphere.glsl;shaders/shapes/shadow_caster_capsule.glsl;shaders/shapes/shadow_caster_geom.glsl" />
+      <WebTypeOnlyShaders Include="shaders/post/depth_only_cube.glsl;shaders/post/depth_only_sphere.glsl;shaders/post/depth_only_capsule.glsl;shaders/post/depth_only_geom.glsl" />
+      <WebTypeOnlyShaders Include="shaders/post/mask_sphere.glsl;shaders/post/mask_capsule.glsl;shaders/post/mask_hull.glsl" />
+      <WebTypeOnlyShaders Include="shaders/overlays/line.glsl;shaders/overlays/point.glsl;shaders/overlays/world_text.glsl" />
+      <WebTypeOnlyShaders Include="shaders/post/gtao_prefilter_depth.glsl;shaders/post/gtao_main_pass.glsl;shaders/post/gtao_denoise.glsl" />
+      <ShaderFiles Update="@(WebTypeOnlyShaders)" Slang="glsl310es" />
+    </ItemGroup>
+
+    <Target Name="CompileShaders" BeforeTargets="BeforeBuild"
+            Inputs="@(ShaderFiles)"
+            Outputs="@(ShaderFiles -> 'shaders/compiled/web/%(Filename)-shader.cs')">
+      <MakeDir Directories="shaders/compiled/web" />
+      <Message Text="Compiling shader: %(ShaderFiles.Identity) (%(ShaderFiles.Slang)) into shaders/compiled/web" Importance="high" />
+      <Exec Command="&quot;$(SokolShdcPath)&quot; --input &quot;%(ShaderFiles.Identity)&quot; --output shaders/compiled/web/%(ShaderFiles.Filename)-shader.cs --slang %(ShaderFiles.Slang) -f sokol_csharp" />
+    </Target>
+
+    <ItemGroup>
+      <Compile Remove="Android/**/*" />
+      <Compile Remove="ios/**/*" />
+      <Compile Remove="obj/**/*" />
+      <Compile Remove="bin/**/*" />
+    </ItemGroup>
+
+  <!-- Exclude shaders from other platform folders -->
+  <ItemGroup>
+    <Compile Remove="shaders/compiled/ios/**/*.cs" />
+    <Compile Remove="shaders/compiled/osx/**/*.cs" />
+    <Compile Remove="shaders/compiled/windows/**/*.cs" />
+    <Compile Remove="shaders/compiled/linux/**/*.cs" />
+    <Compile Remove="shaders/compiled/android/**/*.cs" />
+  </ItemGroup>
+
+    
+  <ItemGroup>
+    <WasmExtraFilesToDeploy Include="wwwroot/main.js" />
+    <WasmExtraFilesToDeploy Include="wwwroot/index.html" />
+  </ItemGroup>
+
+    <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
+      <DefineConstants>DEBUG;TRACE;WEB</DefineConstants>
+    </PropertyGroup>
+
+    
+    <Choose>
+        <When Condition=" $(Configuration) == 'Debug' ">
+            <PropertyGroup>
+                <WasmEmitSymbolMap>true</WasmEmitSymbolMap>
+                <EmccFlags>
+                    -s EXPORT_ALL=1
+                    --bind  
+                    -Wbad-function-cast -Wcast-function-type 
+                    -O1 
+                    -g3 
+                    -s VERBOSE=1
+                    -s FULL_ES3
+                    -s USE_WEBGL2=1
+                    -s MIN_WEBGL_VERSION=2 
+                    -s MAX_WEBGL_VERSION=2
+                    -s ASSERTIONS=1
+                    -s WASM=1
+                    -s INITIAL_MEMORY=128MB
+                    -s MAXIMUM_MEMORY=2048MB
+                    -s ALLOW_MEMORY_GROWTH=1
+                    -s STACK_SIZE=16MB
+                    -s ASYNCIFY_STACK_SIZE=10000000
+                    -s TOTAL_MEMORY=520MB
+                </EmccFlags>
+                <EmccExtraLDFlags>
+                    -lidbfs.js
+                    --js-library wwwroot/sokol_js_lib.js
+                    -s EXPORTED_RUNTIME_METHODS='['ccall','dynCall','stackSave','stackRestore','stackAlloc', 'FS_createPath','addFunction','cwrap','UTF8ArrayToString','runtimeKeepalivePop','runtimeKeepalivePush','wasmExports']'
+                </EmccExtraLDFlags>
+            </PropertyGroup>
+        </When>
+        <When Condition=" $(Configuration) == 'Release' ">
+            <PropertyGroup>
+                <EmccFlags>
+                    -s EXPORT_ALL=1
+                    -O3 
+                    --bind
+                    -s WASM=1
+                    -s VERBOSE=1
+                    -s FULL_ES3
+                    -s USE_WEBGL2=1
+                    -s MIN_WEBGL_VERSION=2 
+                    -s MAX_WEBGL_VERSION=2
+                    -s ASSERTIONS=1
+                    -s INITIAL_MEMORY=128MB
+                    -s MAXIMUM_MEMORY=2048MB
+                    -s ALLOW_MEMORY_GROWTH=1
+                    -s STACK_SIZE=16MB
+                    -s TOTAL_MEMORY=520MB
+                </EmccFlags>
+                <EmccExtraLDFlags>
+                    -lexports.js
+                    --js-library wwwroot/sokol_js_lib.js
+                    -s EXPORTED_RUNTIME_METHODS='[ 'ccall','dynCall','stackSave','stackRestore','stackAlloc', 'FS_createPath','addFunction','cwrap','UTF8ArrayToString','runtimeKeepalivePop','runtimeKeepalivePush','wasmExports']'
+                </EmccExtraLDFlags>
+            </PropertyGroup>
+        </When>
+    </Choose>
+    
+  <!-- Copy assets with folder structure -->
+  <Target Name="CopyAssetsWithStructure" AfterTargets="_WasmGenerateAppBundle">
+    <Message Text="Copying assets to AppBundle..." Importance="high" />
+    <ItemGroup>
+      <AssetFiles Include="Assets/**/*.*" />
+    </ItemGroup>
+    <Message Text="Found @(AssetFiles->Count()) asset files" Importance="high" />
+    <Copy SourceFiles="@(AssetFiles)" DestinationFiles="$(OutDir)AppBundle/%(RecursiveDir)%(Filename)%(Extension)" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

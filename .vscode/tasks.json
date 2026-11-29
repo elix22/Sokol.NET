@@ -1184,6 +1184,34 @@
 			"problemMatcher": "$msCompile"
 		},
 		{
+			"label": "prepare-box3dPhysics",
+			"type": "shell",
+			"command": "dotnet",
+			"args": ["run", "--project", "${workspaceFolder}/tools/SokolApplicationBuilder", "--", "--task", "prepare", "--architecture", "desktop", "--path", "${workspaceFolder}/examples/box3dPhysics"],
+			"problemMatcher": "$msCompile"
+		},
+		{
+			"label": "prepare-box3dPhysics-web",
+			"type": "shell",
+			"command": "dotnet",
+			"args": ["run", "--project", "${workspaceFolder}/tools/SokolApplicationBuilder", "--", "--task", "prepare", "--architecture", "web", "--path", "${workspaceFolder}/examples/box3dPhysics"],
+			"problemMatcher": "$msCompile"
+		},
+		{
+			"label": "obfuscate-box3dPhysics",
+			"type": "shell",
+			"command": "dotnet",
+			"args": ["run", "--project", "${workspaceFolder}/tools/SokolApplicationBuilder", "--", "--task", "build", "--architecture", "desktop", "--type", "release", "--path", "${workspaceFolder}/examples/box3dPhysics", "--obfuscate"],
+			"problemMatcher": "$msCompile"
+		},
+		{
+			"label": "obfuscate-box3dPhysics-web",
+			"type": "shell",
+			"command": "dotnet",
+			"args": ["run", "--project", "${workspaceFolder}/tools/SokolApplicationBuilder", "--", "--task", "build", "--architecture", "web", "--path", "${workspaceFolder}/examples/box3dPhysics", "--obfuscate"],
+			"problemMatcher": "$msCompile"
+		},
+		{
 			"label": "Create New Example",
 			"type": "shell",
 			"command": "dotnet",
@@ -1299,6 +1327,7 @@
 			"type": "pickString",
 			"description": "Select an example",
 			"options": [
+				"box3dPhysics",
 				"GameEditor",
 				"MiniAudioDemo",
 				"JoltPhysicsDemo",
@@ -1374,6 +1403,7 @@
 			"type": "pickString",
 			"description": "Select an example to build",
 			"options": [
+				"examples/box3dPhysics",
 				"examples/GameEditor",
 				"examples/MiniAudioDemo",
 				"examples/JoltPhysicsDemo",
@@ -1483,6 +1513,7 @@
 			"type": "pickString",
 			"description": "⚠️ WARNING: Select an example to PERMANENTLY DELETE",
 			"options": [
+				"box3dPhysics",
 				"GameEditor",
 				"MiniAudioDemo",
 				"JoltPhysicsDemo",
