@@ -40,6 +40,8 @@ public static unsafe class Automation
     static readonly ConcurrentQueue<(string cmd, Action<string> reply)> s_commands = new();
 
     public static bool Sweeping => SweepFilter != null;
+    static float s_sweepHertz = 60f;
+    static int s_sweepSubSteps = 4;
 
     public static void Start()
     {
@@ -47,6 +49,8 @@ public static unsafe class Automation
         {
             s_sweepIndex = NextMatch(SweepStart - 1);
             if (s_sweepIndex < 0) { Log("sweep: nothing matches the filter"); sapp_request_quit(); return; }
+            s_sweepHertz = SampleHost.Context.hertz;
+            s_sweepSubSteps = SampleHost.Context.subStepCount;
             SampleHost.SelectSample(SampleHost.Context, s_sweepIndex, false);
             s_sweepFrame = 0;
             s_sweepCurrentFailed = false;
@@ -153,6 +157,10 @@ public static unsafe class Automation
             s_sweepRun++;
             s_sweepFrame = 0;
             s_sweepCurrentFailed = false;
+            // A sample may change the shared rate (Issues/Translation Locked Platform sets 50 Hz, as natively), which then
+            // stays for the samples after it. Each sample of a sweep starts at the sweep's rate, like a fresh native run.
+            SampleHost.Context.hertz = s_sweepHertz;
+            SampleHost.Context.subStepCount = s_sweepSubSteps;
             SampleHost.SelectSample(SampleHost.Context, s_sweepIndex, false);
         }
     }
