@@ -247,26 +247,6 @@ public unsafe class GeometricMover
         }
     }
 
-    // C b3ClipVector (mover.c), same float operations. The binding takes `in b3CollisionPlane`, and
-    // b3CollisionPlane holds a bool, so the runtime marshaller passes a copy of the first plane only.
-    private static b3Vec3 ClipVector( b3Vec3 vector, b3CollisionPlane[] planes, int count )
-    {
-        b3Vec3 v = vector;
-
-        for ( int planeIndex = 0; planeIndex < count; ++planeIndex )
-        {
-            ref b3CollisionPlane plane = ref planes[planeIndex];
-            if ( plane.push == 0.0f || plane.clipVelocity == false )
-            {
-                continue;
-            }
-
-            v = b3MulSub( v, b3MinFloat( 0.0f, b3Dot( v, plane.plane.normal ) ), plane.plane.normal );
-        }
-
-        return v;
-    }
-
     // Movement follows the Quake ground and air model:
     // https://github.com/id-Software/Quake/blob/master/QW/client/pmove.c#L390
     // Advance the mover. Throttle is the input along the forward and right directions on [-1, 1].
@@ -419,7 +399,7 @@ public unsafe class GeometricMover
         if ( m_clipVelocity )
         {
             // Stop pushing into surfaces so speed can't accumulate against a wall
-            m_velocity = ClipVector( m_velocity, m_planes, m_planeCount );
+            m_velocity = b3ClipVector( m_velocity, in m_planes[0], m_planeCount );
         }
         else if ( timeStep > 0.0f )
         {

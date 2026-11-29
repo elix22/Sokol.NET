@@ -1427,25 +1427,6 @@ public static unsafe class BenchmarksLib
         capacity.contactCount = 4 * bodyCount;
     }
 
-    // The binding takes b3ShapeDef* for this call. On native targets b3ShapeDef carries a marshalled string, so
-    // its managed layout is not the C layout: marshal it to native memory first. On WEB the struct is blittable.
-    private static b3ShapeId CreateBakedCompoundShape( b3BodyId bodyId, in b3ShapeDef shapeDef, b3CompoundData* compound )
-    {
-#if WEB
-        b3ShapeDef def = shapeDef;
-        return b3CreateBakedCompoundShape( bodyId, &def, in *compound );
-#else
-        IntPtr native = Marshal.AllocHGlobal( Marshal.SizeOf<b3ShapeDef>() );
-        Marshal.StructureToPtr( shapeDef, native, false );
-#pragma warning disable CS8500 // pointer to a managed type: the pointee is the marshalled native copy
-        b3ShapeId shapeId = b3CreateBakedCompoundShape( bodyId, (b3ShapeDef*)native, in *compound );
-#pragma warning restore CS8500
-        Marshal.DestroyStructure<b3ShapeDef>( native );
-        Marshal.FreeHGlobal( native );
-        return shapeId;
-#endif
-    }
-
     public static void CreateVillage( b3WorldId worldId )
     {
         g_villageData = default;
@@ -1571,7 +1552,7 @@ public static unsafe class BenchmarksLib
             b3BodyId groundId = b3CreateBody( worldId, in groundDef );
 
             b3ShapeDef groundShapeDef = b3DefaultShapeDef();
-            CreateBakedCompoundShape( groundId, in groundShapeDef, g_villageData.compound );
+            b3CreateBakedCompoundShape( groundId, &groundShapeDef, in *g_villageData.compound );
         }
 
         {

@@ -1771,11 +1771,7 @@ public unsafe class ShapeCastDebug : Sample
         fixed (b3Vec3* triangle = m_triangle)
         fixed (b3Capsule* capsule = &m_capsule)
         {
-#if WEB
-            b3ShapeCastPairInput input = default; // WEB binding: a bool member is a byte-backed property, so the struct must be assigned before it is set
-#else
-            b3ShapeCastPairInput input;
-#endif
+            b3ShapeCastPairInput input = default; // a bool member is a byte-backed property, so the struct must be assigned before it is set
             input.proxyA = new b3ShapeProxy { points = triangle, count = 3, radius = 0.0f };
             // input.proxyB = { m_points, 8, 0.0f };
             input.proxyB = new b3ShapeProxy { points = &capsule->center1, count = 2, radius = m_capsule.radius };
@@ -2041,11 +2037,7 @@ public unsafe class DistanceDebug : Sample
         fixed (b3BoxHull* boxB = &m_boxB)
         fixed (b3Simplex* simplexes = m_simplexes)
         {
-#if WEB
-            b3DistanceInput input = default; // WEB binding: a bool member is a byte-backed property, so the struct must be assigned before it is set
-#else
-            b3DistanceInput input;
-#endif
+            b3DistanceInput input = default; // a bool member is a byte-backed property, so the struct must be assigned before it is set
             input.proxyA = new b3ShapeProxy { points = (b3Vec3*)&boxA->boxPoints, count = 8, radius = 0.0f };
             input.proxyB = new b3ShapeProxy { points = (b3Vec3*)&boxB->boxPoints, count = 8, radius = 0.0f };
             input.transform = b3InvMulWorldTransforms(m_transformA, m_transformB);
@@ -2472,11 +2464,7 @@ public unsafe class ShapeDistance : Sample
 
     public override void Step()
     {
-#if WEB
-        b3DistanceInput input = default; // WEB binding: a bool member is a byte-backed property, so the struct must be assigned before it is set
-#else
-        b3DistanceInput input;
-#endif
+        b3DistanceInput input = default; // a bool member is a byte-backed property, so the struct must be assigned before it is set
         input.proxyA = m_proxyA;
         input.proxyB = m_proxyB;
         input.transform = b3InvMulWorldTransforms(m_transformA, m_transformB);

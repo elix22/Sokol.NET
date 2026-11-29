@@ -44,7 +44,7 @@ public unsafe class SimpleCompound : Sample
             b3BodyId groundId = b3CreateBody(m_worldId, in bodyDef);
 
             b3ShapeDef shapeDef = b3DefaultShapeDef();
-            b3CreateBakedCompoundShape(groundId, shapeDef, in *m_compound);
+            b3CreateBakedCompoundShape(groundId, &shapeDef, in *m_compound);
         }
 
         b3World_SetContactRecycleDistance(m_worldId, 0.0f);
@@ -127,7 +127,7 @@ public unsafe class CompoundSpheres : Sample
         b3BodyId groundId = b3CreateBody(m_worldId, in bodyDef);
 
         b3ShapeDef shapeDef = b3DefaultShapeDef();
-        b3CreateBakedCompoundShape(groundId, shapeDef, in *m_compound);
+        b3CreateBakedCompoundShape(groundId, &shapeDef, in *m_compound);
     }
 
     public override void Dispose()
@@ -196,7 +196,7 @@ public unsafe class CompoundHulls : Sample
         b3BodyId groundId = b3CreateBody(m_worldId, in bodyDef);
 
         b3ShapeDef shapeDef = b3DefaultShapeDef();
-        b3CreateBakedCompoundShape(groundId, shapeDef, in *m_compound);
+        b3CreateBakedCompoundShape(groundId, &shapeDef, in *m_compound);
     }
 
     public override void Dispose()
@@ -277,7 +277,7 @@ public unsafe class TileFloor : Sample
             b3BodyId groundId = b3CreateBody(m_worldId, in bodyDef);
 
             b3ShapeDef shapeDef = b3DefaultShapeDef();
-            b3CreateBakedCompoundShape(groundId, shapeDef, in *m_compound);
+            b3CreateBakedCompoundShape(groundId, &shapeDef, in *m_compound);
 
             NativeMemory.Free(hulls);
             hulls = null;
@@ -396,7 +396,7 @@ public unsafe class MeshTile : Sample
             b3BodyId groundId = b3CreateBody(m_worldId, in bodyDef);
 
             b3ShapeDef shapeDef = b3DefaultShapeDef();
-            b3CreateBakedCompoundShape(groundId, shapeDef, in *m_compound);
+            b3CreateBakedCompoundShape(groundId, &shapeDef, in *m_compound);
         }
 
 #if false
@@ -699,7 +699,7 @@ public unsafe class Village : Sample
             b3BodyId groundId = b3CreateBody(m_worldId, in bodyDef);
 
             b3ShapeDef shapeDef = b3DefaultShapeDef();
-            b3CreateBakedCompoundShape(groundId, shapeDef, in *m_compound);
+            b3CreateBakedCompoundShape(groundId, &shapeDef, in *m_compound);
 
             NativeMemory.Free(capsules);
             capsules = null;

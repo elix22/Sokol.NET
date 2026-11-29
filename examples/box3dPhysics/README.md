@@ -134,15 +134,4 @@ after reading): push the file (`adb push`, or `ios-deploy --upload`) and launch 
 
 ## Known limits
 
-- The Box3D C# bindings (`ext/box3d/bindings/csharp`) do not yet marshal a few calls correctly. The example works
-  around them; the binding generator should be fixed:
-  - `b3CreateBakedCompoundShape` takes `b3ShapeDef*`, but `b3ShapeDef` holds a marshalled string, so `&def` is not a
-    valid pointer (`Source/Framework/B3Interop.cs` copies the def to native memory).
-  - `b3RecPlayer_GetFrameQuery` marshals the `const char*` names as owned strings and the marshaller frees them,
-    though they point into the player's tag table (macOS aborts). `Source/Samples/SampleReplay.cs` reads the
-    struct raw.
-  - `b3ClipVector` takes `in b3CollisionPlane`; the struct holds a `bool`, so only a copy of the first plane is
-    passed. `Source/Shared/GeometricMover.cs` ports the C function instead.
-  - In the web build, the `name` setter of the defs allocates an HGlobal that is freed only when the name is set
-    again: a small leak per named def.
 - Low-end phones run the heavy benchmarks in slow motion (the simulation never skips steps, as natively).

@@ -738,11 +738,7 @@ public static unsafe class Shell
         view.Items.Add(Item("Hide UI and Text", () => { ctx.showUI = false; ctx.showText = false; }, "Shift+Tab"));
         view.Items.Add(Item("Frame Selection", () => SampleHost.FrameSelection(ctx), "F"));
         view.Items.Add(Item("Reset Camera", () => ctx.sample?.FocusHome(), "Home"));
-#if WEB
         view.Items.Add(DrawFlag("Shapes", d => d->drawShapes, (d, v) => d->drawShapes = v));
-#else
-        view.Items.Add(DrawFlag("Shapes", d => &d->drawShapes));
-#endif
         view.Items.Add(new MenuItem
         {
             Label = "Transparency",
@@ -752,7 +748,6 @@ public static unsafe class Shell
                 Item("Kinematic", () => ctx.transparentKinematic = !ctx.transparentKinematic, null, () => ctx.transparentKinematic),
             },
         });
-#if WEB
         view.Items.Add(DrawFlag("Joints", d => d->drawJoints, (d, v) => d->drawJoints = v));
         view.Items.Add(DrawFlag("Joint Extras", d => d->drawJointExtras, (d, v) => d->drawJointExtras = v));
         view.Items.Add(DrawFlag("Bounds", d => d->drawBounds, (d, v) => d->drawBounds = v));
@@ -766,21 +761,6 @@ public static unsafe class Shell
         view.Items.Add(DrawFlag("Contact Normals", d => d->drawContactNormals, (d, v) => d->drawContactNormals = v));
         view.Items.Add(DrawFlag("Contact Features", d => d->drawContactFeatures, (d, v) => d->drawContactFeatures = v));
         view.Items.Add(DrawFlag("Contact Forces", d => d->drawContactForces, (d, v) => d->drawContactForces = v));
-#else
-        view.Items.Add(DrawFlag("Joints", d => &d->drawJoints));
-        view.Items.Add(DrawFlag("Joint Extras", d => &d->drawJointExtras));
-        view.Items.Add(DrawFlag("Bounds", d => &d->drawBounds));
-        view.Items.Add(DrawFlag("Mass", d => &d->drawMass));
-        view.Items.Add(DrawFlag("Sleep", d => &d->drawSleep));
-        view.Items.Add(DrawFlag("Body Names", d => &d->drawBodyNames));
-        view.Items.Add(DrawFlag("Graph Colors", d => &d->drawGraphColors));
-        view.Items.Add(DrawFlag("Islands", d => &d->drawIslands));
-        view.Items.Add(Sep());
-        view.Items.Add(DrawFlag("Contact Points", d => &d->drawContacts));
-        view.Items.Add(DrawFlag("Contact Normals", d => &d->drawContactNormals));
-        view.Items.Add(DrawFlag("Contact Features", d => &d->drawContactFeatures));
-        view.Items.Add(DrawFlag("Contact Forces", d => &d->drawContactForces));
-#endif
         view.Items.Add(new MenuItem
         {
             Label = "Anchor",
@@ -829,19 +809,12 @@ public static unsafe class Shell
         s_root!.AddChild(s_menu);
     }
 
-#if WEB
-    // The web Box3D binding keeps the b3DebugDraw bools as byte-backed properties (no address to take).
+    // The Box3D binding keeps the b3DebugDraw bools as byte-backed properties (no address to take).
     delegate bool FlagGet(b3DebugDraw* d);
     delegate void FlagSet(b3DebugDraw* d, bool value);
 
     static MenuItem DrawFlag(string label, FlagGet get, FlagSet set) =>
         Item(label, () => { b3DebugDraw* d = GetGuiDraw(); set(d, !get(d)); }, null, () => get(GetGuiDraw()));
-#else
-    delegate bool* FlagFn(b3DebugDraw* d);
-
-    static MenuItem DrawFlag(string label, FlagFn flag) =>
-        Item(label, () => { bool* f = flag(GetGuiDraw()); *f = !*f; }, null, () => *flag(GetGuiDraw()));
-#endif
 
     static void RebuildSamplesMenu(MenuBar.MenuEntry samples)
     {

@@ -53,7 +53,6 @@ global using static Sokol.Box3D.b3ShapeType;
 global using static Sokol.Box3D.b3TOIState;
 global using static Sokol.Box3D.b3TaskType;
 global using static Sokol.Box3D.b3TriangleFeature;
-global using static Box3DSamples.B3Interop;
 // shared/ ports
 global using static Box3DSamples.DeterminismLib;
 global using static Box3DSamples.StabilityLib;
