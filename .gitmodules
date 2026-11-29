@@ -70,3 +70,7 @@
 [submodule "ext/meshoptimizer"]
 	path = ext/meshoptimizer
 	url = https://github.com/zeux/meshoptimizer.git
+[submodule "ext/box3d"]
+	path = ext/box3d
+	url = https://github.com/elix22/box3d.git
+	branch = sokol-dev
