@@ -61,6 +61,12 @@ public class MenuBar : Widget
     public Font?  Font     { get; set; }
     public float  FontSize { get; set; } = 0f;
 
+    /// <summary>Toggle items (those with <see cref="MenuItem.Checked"/>) draw a check box at the left - empty when
+    /// off, ticked when on - instead of a tick at the right only when on, so a toggle reads as one when it is off.</summary>
+    public bool   ShowCheckBoxes { get; set; }
+
+    private const float CheckGutter = 22f;
+
     // ─── API ─────────────────────────────────────────────────────────────────
     public MenuEntry AddMenu(string header)
     {
@@ -121,149 +127,183 @@ public class MenuBar : Widget
         }
     }
 
+    // ─── Drop-down geometry ──────────────────────────────────────────────────
+    // A drop-down (and its sub-menu) taller than the space below the bar shows a scroll bar: the mouse wheel, a drag
+    // of the list (touch) or of the bar scrolls it, and in such a list an item is chosen on release without a drag.
+    // A list that fits behaves as before (chosen on press).
+    private const float RowH = 26f, SepH = 8f, ScrollBarW = 8f;
+    private float   _scrollY, _subScrollY;
+    private int     _pressPanel;               // 0: none, 1: drop-down, 2: sub-menu - a press held in a scrollable list
+    private bool    _pressOnBar, _pressDragged;
+    private Vector2 _pressPos;
+    private float   _pressScroll;
+
+    private readonly struct DropPanel
+    {
+        public readonly List<MenuItem> Items;
+        public readonly Rect  Rect;    // visible area (includes the scroll bar)
+        public readonly float RowsW;   // width of the rows (the scroll bar is to their right)
+        public readonly float FullH;   // height of all rows
+        public DropPanel(List<MenuItem> items, Rect rect, float rowsW, float fullH)
+        { Items = items; Rect = rect; RowsW = rowsW; FullH = fullH; }
+        public bool  Scrolls   => FullH > Rect.Height + 0.5f;
+        public float MaxScroll => MathF.Max(0f, FullH - Rect.Height);
+    }
+
+    /// <summary>The lowest local y a drop-down may reach: the screen's bottom edge, less a margin.</summary>
+    private float DropBottom()
+    {
+        float sh = Screen.Instance?.LogicalHeight ?? 0f;
+        return sh > 0f ? sh - ScreenPosition.Y - 4f : float.MaxValue;
+    }
+
+    private DropPanel MainPanel(Renderer renderer)
+    {
+        var   items = _menus[_openIdx].Items;
+        float rowsW = CalcDropWidth(items, renderer, ThemeManager.Current);
+        float fullH = CalcDropHeight(items, RowH, SepH);
+        float top   = Bounds.Height;
+        float visH  = MathF.Min(fullH, MathF.Max(RowH, DropBottom() - top));
+        float w     = rowsW + (fullH > visH + 0.5f ? ScrollBarW : 0f);
+        _scrollY = Math.Clamp(_scrollY, 0f, MathF.Max(0f, fullH - visH));
+        return new DropPanel(items, new Rect(MenuHeaderX(_openIdx, renderer), top, w, visH), rowsW, fullH);
+    }
+
+    /// <summary>The open sub-menu: level with its row, moved up as far as it must to fit, scrolling if still too tall.</summary>
+    private DropPanel? SubPanel(in DropPanel main, Renderer renderer)
+    {
+        if (_openSubItemIdx < 0 || _openSubItemIdx >= main.Items.Count) return null;
+        var parent = main.Items[_openSubItemIdx];
+        if (parent.SubItems == null) return null;
+        float rowY   = main.Rect.Y - _scrollY + RowTop(main.Items, _openSubItemIdx);
+        float rowsW  = CalcDropWidth(parent.SubItems, renderer, ThemeManager.Current);
+        float fullH  = CalcDropHeight(parent.SubItems, RowH, SepH);
+        float top    = Bounds.Height, bottom = DropBottom();
+        float visH   = MathF.Min(fullH, MathF.Max(RowH, bottom - top));
+        float y      = MathF.Max(top, MathF.Min(rowY, bottom - visH));
+        float w      = rowsW + (fullH > visH + 0.5f ? ScrollBarW : 0f);
+        _subScrollY = Math.Clamp(_subScrollY, 0f, MathF.Max(0f, fullH - visH));
+        return new DropPanel(parent.SubItems, new Rect(main.Rect.Right, y, w, visH), rowsW, fullH);
+    }
+
+    private static float RowTop(List<MenuItem> items, int index)
+    {
+        float y = 0f;
+        for (int i = 0; i < index; i++) y += items[i].IsSep ? SepH : RowH;
+        return y;
+    }
+
+    /// <summary>The row of <paramref name="p"/> at <paramref name="local"/>; -1 outside it or on its scroll bar.</summary>
+    private static int RowAt(in DropPanel p, float scroll, Vector2 local)
+    {
+        if (!p.Rect.Contains(local) || local.X >= p.Rect.X + p.RowsW) return -1;
+        float y = p.Rect.Y - scroll;
+        for (int i = 0; i < p.Items.Count; i++)
+        {
+            float h = p.Items[i].IsSep ? SepH : RowH;
+            if (local.Y >= y && local.Y < y + h) return i;
+            y += h;
+        }
+        return -1;
+    }
+
     /// <summary>Renders the open drop-down menu as a popup overlay.</summary>
     public override void DrawPopupOverlay(Renderer renderer)
     {
         if (_openIdx < 0 || _openIdx >= _menus.Count) return;
-        var   theme  = ThemeManager.Current;
-        var   items  = _menus[_openIdx].Items;
-        float itemH  = 26f;
-        float sepH   = 8f;
-        float ddW    = CalcDropWidth(items, renderer, theme);
-        float ddH    = CalcDropHeight(items, itemH, sepH);
-        float ddX    = MenuHeaderX(_openIdx, renderer);
-        float ddY    = Bounds.Height;
-
-        var ddRect = new Rect(ddX, ddY, ddW, ddH);
-        var sp     = ScreenPosition;
+        var theme = ThemeManager.Current;
         _drawn.RemoveRange(_drawnHeaders, _drawn.Count - _drawnHeaders);
-        renderer.DrawDropShadow(ddRect, 4f, new Vector2(2f, 3f), 8f,
-            new UIColor(0f, 0f, 0f, 0.25f));
-        renderer.FillRoundedRect(ddRect, 4f, theme.SurfaceVariant);
-        renderer.StrokeRoundedRect(ddRect, 4f, 1f, theme.BorderColor);
-
         ApplyFont(renderer, theme);
-        float y = ddY;
-        for (int i = 0; i < items.Count; i++)
+        var main = MainPanel(renderer);
+        DrawPanel(renderer, theme, main, _scrollY, _menus[_openIdx].Header + "/", _openSubItemIdx, -1, true);
+        var sub = SubPanel(main, renderer);
+        if (sub.HasValue)
+            DrawPanel(renderer, theme, sub.Value, _subScrollY,
+                _menus[_openIdx].Header + "/" + main.Items[_openSubItemIdx].Label + "/", -1, _subHoveredIdx, false);
+    }
+
+    private void DrawPanel(Renderer renderer, Theme theme, in DropPanel p, float scroll, string pathPrefix,
+                           int openRow, int hoverRow, bool isMain)
+    {
+        var r  = p.Rect;
+        var sp = ScreenPosition;
+        renderer.DrawDropShadow(r, 4f, new Vector2(2f, 3f), 8f, new UIColor(0f, 0f, 0f, 0.25f));
+        renderer.FillRoundedRect(r, 4f, theme.SurfaceVariant);
+        renderer.StrokeRoundedRect(r, 4f, 1f, theme.BorderColor);
+
+        renderer.Save();
+        renderer.IntersectClip(r);
+        float gutter = Gutter(p.Items);
+        float w      = p.RowsW;
+        float y      = r.Y - scroll;
+        var   mouse  = new Vector2(_lastMousePos.X, _lastMousePos.Y);
+        for (int i = 0; i < p.Items.Count; i++)
         {
-            var item = items[i];
+            var   item = p.Items[i];
+            float h    = item.IsSep ? SepH : RowH;
+            if (y + h <= r.Y || y >= r.Bottom) { y += h; continue; }   // scrolled out of view
             if (item.IsSep)
             {
-                renderer.DrawLine(ddX + 6, y + sepH * 0.5f, ddX + ddW - 6, y + sepH * 0.5f,
+                renderer.DrawLine(r.X + 6, y + SepH * 0.5f, r.X + w - 6, y + SepH * 0.5f,
                     1f, theme.BorderColor.WithAlpha(0.5f));
-                y += sepH;
+                y += h;
                 continue;
             }
-            var  rowR       = new Rect(ddX, y, ddW, itemH);
-            _drawn.Add(new DrawnMenuItem(_menus[_openIdx].Header + "/" + item.Label,
-                new Rect(sp.X + ddX, sp.Y + y, ddW, itemH), item.Enabled, item.SubItems != null, item.IsChecked));
-            bool isSubOpen  = i == _openSubItemIdx;
-            bool isHov      = isSubOpen || rowR.Contains(new Vector2(_lastMousePos.X, _lastMousePos.Y));
-            if (isHov && item.Enabled)
-                renderer.FillRoundedRect(new Rect(ddX + 2, y, ddW - 4, itemH), 3f,
-                    theme.SelectionColor);
+            var rowR = new Rect(r.X, y, w, RowH);
+            _drawn.Add(isMain
+                ? new DrawnMenuItem(pathPrefix + item.Label, new Rect(sp.X + r.X, sp.Y + y, w, RowH), item.Enabled,
+                    item.SubItems != null, item.IsChecked)
+                : new DrawnMenuItem(pathPrefix + item.Label, new Rect(sp.X + r.X, sp.Y + y, w, RowH), item.Enabled, false));
+            bool hov = i == openRow || i == hoverRow || (_pressPanel == 0 && rowR.Contains(mouse) && r.Contains(mouse));
+            if (hov && item.Enabled)
+                renderer.FillRoundedRect(new Rect(r.X + 2, y, w - 4, RowH), 3f, theme.SelectionColor);
 
-            var textC = !item.Enabled ? theme.TextDisabledColor : theme.TextColor;
+            var   textC = !item.Enabled ? theme.TextDisabledColor : theme.TextColor;
+            float cy    = y + RowH * 0.5f;
+            if (gutter > 0f && item.Checked != null)
+                DrawCheckBox(renderer, theme, r.X + 10, cy, item.IsChecked, item.Enabled);
             renderer.SetTextAlign(TextHAlign.Left);
-            renderer.DrawText(ddX + 10, y + itemH * 0.5f, item.Label, textC);
+            renderer.DrawText(r.X + 10 + gutter, cy, item.Label, textC);
 
             if (item.SubItems != null)
             {
-                renderer.SetTextAlign(TextHAlign.Right);
-                renderer.DrawText(ddX + ddW - 8, y + itemH * 0.5f, "▶", textC);
+                DrawSubArrow(renderer, r.X + w - 9, cy, textC);
             }
             else
             {
                 if (!string.IsNullOrEmpty(item.Shortcut))
                 {
                     renderer.SetTextAlign(TextHAlign.Right);
-                    renderer.DrawText(ddX + ddW - 10, y + itemH * 0.5f,
-                        item.Shortcut, theme.TextMutedColor);
+                    renderer.DrawText(r.X + w - 10, cy, item.Shortcut, theme.TextMutedColor);
                 }
-                if (item.IsChecked)
-                {
-                    renderer.SetTextAlign(TextHAlign.Left);
-                    renderer.DrawText(ddX + ddW - 18, y + itemH * 0.5f, "✓", theme.AccentColor);
-                }
+                if (gutter == 0f && item.IsChecked)
+                    DrawTick(renderer, r.X + w - 18, cy, 10f, theme.AccentColor);
             }
-
-            y += itemH;
+            y += h;
         }
+        renderer.Restore();
 
-        // ── Sub-menu panel ───────────────────────────────────────────────────
-        if (_openSubItemIdx >= 0 && _openSubItemIdx < items.Count)
+        if (p.Scrolls)
         {
-            var subRect = CalcSubMenuRect(_openSubItemIdx, renderer);
-            if (subRect.HasValue)
-            {
-                var  sr       = subRect.Value;
-                var  subItems = items[_openSubItemIdx].SubItems!;
-                float subW    = sr.Width;
-
-                renderer.DrawDropShadow(sr, 4f, new Vector2(2f, 3f), 8f,
-                    new UIColor(0f, 0f, 0f, 0.25f));
-                renderer.FillRoundedRect(sr, 4f, theme.SurfaceVariant);
-                renderer.StrokeRoundedRect(sr, 4f, 1f, theme.BorderColor);
-
-                float sy = sr.Y;
-                for (int j = 0; j < subItems.Count; j++)
-                {
-                    var sit = subItems[j];
-                    if (sit.IsSep)
-                    {
-                        renderer.DrawLine(sr.X + 6, sy + sepH * 0.5f, sr.X + subW - 6, sy + sepH * 0.5f,
-                            1f, theme.BorderColor.WithAlpha(0.5f));
-                        sy += sepH;
-                        continue;
-                    }
-                    var  sRowR = new Rect(sr.X, sy, subW, itemH);
-                    _drawn.Add(new DrawnMenuItem(
-                        _menus[_openIdx].Header + "/" + items[_openSubItemIdx].Label + "/" + sit.Label,
-                        new Rect(sp.X + sr.X, sp.Y + sy, subW, itemH), sit.Enabled, false));
-                    bool sHov  = j == _subHoveredIdx || sRowR.Contains(new Vector2(_lastMousePos.X, _lastMousePos.Y));
-                    if (sHov && sit.Enabled)
-                        renderer.FillRoundedRect(new Rect(sr.X + 2, sy, subW - 4, itemH), 3f,
-                            theme.SelectionColor);
-
-                    var stextC = !sit.Enabled ? theme.TextDisabledColor : theme.TextColor;
-                    renderer.SetTextAlign(TextHAlign.Left);
-                    renderer.DrawText(sr.X + 10, sy + itemH * 0.5f, sit.Label, stextC);
-
-                    if (!string.IsNullOrEmpty(sit.Shortcut))
-                    {
-                        renderer.SetTextAlign(TextHAlign.Right);
-                        renderer.DrawText(sr.X + subW - 10, sy + itemH * 0.5f,
-                            sit.Shortcut, theme.TextMutedColor);
-                    }
-
-                    sy += itemH;
-                }
-            }
+            float track  = r.Height - 8f;
+            float thumbH = MathF.Max(24f, track * r.Height / p.FullH);
+            float t      = p.MaxScroll > 0f ? scroll / p.MaxScroll : 0f;
+            float bx     = r.Right - ScrollBarW + 2f;
+            renderer.FillRoundedRect(new Rect(bx, r.Y + 4f, ScrollBarW - 4f, track), 2f, theme.BorderColor.WithAlpha(0.35f));
+            renderer.FillRoundedRect(new Rect(bx, r.Y + 4f + (track - thumbH) * t, ScrollBarW - 4f, thumbH), 2f,
+                theme.TextMutedColor);
         }
     }
 
     public override bool HitTest(Vector2 localPoint)
     {
-        if (_openIdx >= 0)
+        // Extend hit-test to include the drop-down area (and sub-menu if open)
+        if (_openIdx >= 0 && Screen.Instance?.Renderer is { } renderer)
         {
-            // Extend hit-test to include the drop-down area (and sub-menu if open)
-            var renderer = Screen.Instance?.Renderer;
-            if (renderer != null)
-            {
-                var  items  = _menus[_openIdx].Items;
-                float itemH = 26f, sepH = 8f;
-                float ddW   = CalcDropWidth(items, renderer, ThemeManager.Current);
-                float ddH   = CalcDropHeight(items, itemH, sepH);
-                float ddX   = MenuHeaderX(_openIdx, renderer);
-                var   ddRect = new Rect(ddX, Bounds.Height, ddW, ddH);
-                if (ddRect.Contains(localPoint)) return true;
-                // Sub-menu area
-                if (_openSubItemIdx >= 0)
-                {
-                    var subRect = CalcSubMenuRect(_openSubItemIdx, renderer);
-                    if (subRect.HasValue && subRect.Value.Contains(localPoint)) return true;
-                }
-            }
+            var main = MainPanel(renderer);
+            if (main.Rect.Contains(localPoint)) return true;
+            var sub = SubPanel(main, renderer);
+            if (sub.HasValue && sub.Value.Rect.Contains(localPoint)) return true;
         }
         return base.HitTest(localPoint);
     }
@@ -274,6 +314,9 @@ public class MenuBar : Widget
         _hoveredIdx     = -1;
         _openSubItemIdx = -1;
         _subHoveredIdx  = -1;
+        _pressPanel     = 0;
+        _scrollY        = 0f;
+        _subScrollY     = 0f;
     }
 
     // ─── Input ───────────────────────────────────────────────────────────────
@@ -290,6 +333,12 @@ public class MenuBar : Widget
     public override bool OnMouseMove(MouseEvent e)
     {
         _lastMousePos = e.LocalPosition;
+        if (_pressPanel != 0)
+        {
+            DragScroll(e.LocalPosition);
+            return true;
+        }
+
         int idx = HitHeader(e.Position);
         if (idx >= 0) _hoveredIdx = idx;
 
@@ -300,61 +349,90 @@ public class MenuBar : Widget
             _hoveredIdx     = idx;
             _openSubItemIdx = -1;
             _subHoveredIdx  = -1;
+            _scrollY        = 0f;
+            _subScrollY     = 0f;
         }
 
         // Track sub-menu state when a dropdown is open and no header is hovered
-        if (_openIdx >= 0 && idx < 0)
+        if (_openIdx >= 0 && idx < 0 && Screen.Instance?.Renderer is { } renderer)
         {
-            var renderer = Screen.Instance?.Renderer;
-            if (renderer != null)
-            {
-                var local = _lastMousePos;
+            var local = _lastMousePos;
+            var main  = MainPanel(renderer);
 
-                // If in the sub-menu area, track which sub-item is hovered
-                if (_openSubItemIdx >= 0)
+            // If in the sub-menu area, track which sub-item is hovered
+            var sub = SubPanel(main, renderer);
+            if (sub.HasValue && sub.Value.Rect.Contains(local))
+            {
+                _subHoveredIdx = RowAt(sub.Value, _subScrollY, local);
+                return true;
+            }
+
+            // In the main drop-down: update which sub-menu (if any) is open
+            int newSubIdx = RowAt(main, _scrollY, local);
+            if (newSubIdx >= 0)
+            {
+                var item = main.Items[newSubIdx];
+                if (item.SubItems != null)
                 {
-                    var subRect = CalcSubMenuRect(_openSubItemIdx, renderer);
-                    if (subRect.HasValue && subRect.Value.Contains(local))
+                    if (_openSubItemIdx != newSubIdx)
                     {
-                        var   subItems = _menus[_openIdx].Items[_openSubItemIdx].SubItems!;
-                        float itemH = 26f, sepH = 8f;
-                        float sy    = subRect.Value.Y;
-                        _subHoveredIdx = -1;
-                        for (int j = 0; j < subItems.Count; j++)
-                        {
-                            float rowH = subItems[j].IsSep ? sepH : itemH;
-                            if (new Rect(subRect.Value.X, sy, subRect.Value.Width, rowH).Contains(local))
-                            { _subHoveredIdx = j; break; }
-                            sy += rowH;
-                        }
-                        return true;
+                        _openSubItemIdx = newSubIdx;
+                        _subHoveredIdx  = -1;
+                        _subScrollY     = 0f;
+                        item.OnOpen?.Invoke();
                     }
                 }
-
-                // In the main drop-down: update which sub-menu (if any) is open
-                int newSubIdx = GetDropItemIndex(local, renderer);
-                if (newSubIdx >= 0)
+                else
                 {
-                    var item = _menus[_openIdx].Items[newSubIdx];
-                    if (item.SubItems != null)
-                    {
-                        if (_openSubItemIdx != newSubIdx)
-                        {
-                            _openSubItemIdx = newSubIdx;
-                            _subHoveredIdx  = -1;
-                            item.OnOpen?.Invoke();
-                        }
-                    }
-                    else
-                    {
-                        _openSubItemIdx = -1;
-                        _subHoveredIdx  = -1;
-                    }
+                    _openSubItemIdx = -1;
+                    _subHoveredIdx  = -1;
                 }
             }
         }
 
         return true;
+    }
+
+    /// <summary>A press held in a scrollable list moves it: by the drag (the list follows the finger) or, on the
+    /// scroll bar, by the thumb.</summary>
+    private void DragScroll(Vector2 local)
+    {
+        if (_openIdx < 0 || Screen.Instance?.Renderer is not { } renderer) return;
+        var main = MainPanel(renderer);
+        var p    = main;
+        if (_pressPanel == 2)
+        {
+            var sub = SubPanel(main, renderer);
+            if (!sub.HasValue) return;
+            p = sub.Value;
+        }
+        float dy = local.Y - _pressPos.Y;
+        if (!_pressDragged && !_pressOnBar && MathF.Abs(dy) < 6f) return;
+        _pressDragged = true;
+        float s = _pressOnBar ? _pressScroll + dy * p.FullH / p.Rect.Height : _pressScroll - dy;
+        s = Math.Clamp(s, 0f, p.MaxScroll);
+        if (_pressPanel == 1) _scrollY = s; else { _subScrollY = s; _subHoveredIdx = -1; }
+    }
+
+    public override bool OnMouseScroll(MouseEvent e)
+    {
+        if (_openIdx < 0 || Screen.Instance?.Renderer is not { } renderer) return false;
+        var   local = e.LocalPosition;
+        var   main  = MainPanel(renderer);
+        var   sub   = SubPanel(main, renderer);
+        float step  = -e.Scroll.Y * RowH;
+        if (sub.HasValue && sub.Value.Rect.Contains(local))
+        {
+            if (sub.Value.Scrolls) _subScrollY = Math.Clamp(_subScrollY + step, 0f, sub.Value.MaxScroll);
+            _subHoveredIdx = -1;   // the rows moved under the pointer: the row it is over now is highlighted instead
+            return true;
+        }
+        if (main.Rect.Contains(local))
+        {
+            if (main.Scrolls) _scrollY = Math.Clamp(_scrollY + step, 0f, main.MaxScroll);
+            return true;
+        }
+        return false;
     }
 
     public override bool OnMouseDown(MouseEvent e)
@@ -365,32 +443,75 @@ public class MenuBar : Widget
 
         if (_openIdx >= 0)
         {
-            // Check if click hit a drop-down item
-            var renderer = Screen.Instance?.Renderer;
-            if (renderer != null && HitDropItem(e.Position, renderer, out var item))
+            if (Screen.Instance?.Renderer is { } renderer)
             {
-                // Sub-menu parent: keep menu open (sub-menu opens on hover, not click)
-                if (item != null && item.SubItems != null)
+                var local = ToLocal(e.Position);
+                var main  = MainPanel(renderer);
+                var sub   = SubPanel(main, renderer);
+                int panel = sub.HasValue && sub.Value.Rect.Contains(local) ? 2 : main.Rect.Contains(local) ? 1 : 0;
+                var p     = panel == 2 ? sub!.Value : main;
+                if (panel != 0 && p.Scrolls)
+                {
+                    // A scrollable list: a drag scrolls it; the item is chosen on release (OnMouseUp) without a drag.
+                    _pressPanel   = panel;
+                    _pressPos     = local;
+                    _pressDragged = false;
+                    _pressOnBar   = local.X >= p.Rect.X + p.RowsW;
+                    _pressScroll  = panel == 1 ? _scrollY : _subScrollY;
                     return true;
-                if (item != null && item.Enabled && !item.IsSep)
-                    item.OnClick?.Invoke();
+                }
             }
-            _openIdx        = -1;
-            _hoveredIdx     = -1;
-            _openSubItemIdx = -1;
-            _subHoveredIdx  = -1;
-            Screen.SetActivePopup(null);
-            return true;
+            return Activate(e.Position);
         }
 
         if (idx >= 0)
         {
             _openIdx    = idx;
             _hoveredIdx = idx;
+            _scrollY    = 0f;
+            _subScrollY = 0f;
             Screen.SetActivePopup(this);
             return true;
         }
         return false;
+    }
+
+    public override bool OnMouseUp(MouseEvent e)
+    {
+        if (_pressPanel == 0) return false;
+        bool tap = !_pressDragged && !_pressOnBar;
+        _pressPanel = 0;
+        if (tap) Activate(e.Position);
+        return true;
+    }
+
+    /// <summary>A press (or a tap released in a scrollable list) on the open drop-down: a sub-menu parent opens its
+    /// sub-menu and stays, an item runs and the menu closes, anything else closes the menu.</summary>
+    private bool Activate(Vector2 screenPos)
+    {
+        if (Screen.Instance?.Renderer is { } renderer && HitDropItem(screenPos, renderer, out var item, out int mainIndex))
+        {
+            // Sub-menu parent: keep menu open (sub-menu opens on hover, not click)
+            if (item != null && item.SubItems != null)
+            {
+                if (mainIndex >= 0 && _openSubItemIdx != mainIndex)
+                {
+                    _openSubItemIdx = mainIndex;   // a tap (no hover on touch) opens it too
+                    _subHoveredIdx  = -1;
+                    _subScrollY     = 0f;
+                    item.OnOpen?.Invoke();
+                }
+                return true;
+            }
+            if (item != null && item.Enabled && !item.IsSep)
+                item.OnClick?.Invoke();
+        }
+        _openIdx        = -1;
+        _hoveredIdx     = -1;
+        _openSubItemIdx = -1;
+        _subHoveredIdx  = -1;
+        Screen.SetActivePopup(null);
+        return true;
     }
 
     // ─── Helpers ─────────────────────────────────────────────────────────────
@@ -427,55 +548,42 @@ public class MenuBar : Widget
         return -1;
     }
 
-    private bool HitDropItem(Vector2 screenPos, Renderer renderer, out MenuItem? item)
+    private bool HitDropItem(Vector2 screenPos, Renderer renderer, out MenuItem? item, out int mainIndex)
     {
-        item = null;
+        item      = null;
+        mainIndex = -1;
         if (_openIdx < 0) return false;
         var local = ToLocal(screenPos);
+        var main  = MainPanel(renderer);
 
         // Check sub-menu first (takes priority over the main dropdown)
-        if (_openSubItemIdx >= 0)
+        var sub = SubPanel(main, renderer);
+        if (sub.HasValue && sub.Value.Rect.Contains(local))
         {
-            var subRect = CalcSubMenuRect(_openSubItemIdx, renderer);
-            if (subRect.HasValue && subRect.Value.Contains(local))
-            {
-                var   subItems = _menus[_openIdx].Items[_openSubItemIdx].SubItems!;
-                float itemH = 26f, sepH = 8f;
-                float sy    = subRect.Value.Y;
-                foreach (var it in subItems)
-                {
-                    float rowH = it.IsSep ? sepH : itemH;
-                    if (new Rect(subRect.Value.X, sy, subRect.Value.Width, rowH).Contains(local))
-                    { item = it; return true; }
-                    sy += rowH;
-                }
-                return false;
-            }
+            int j = RowAt(sub.Value, _subScrollY, local);
+            if (j < 0) return false;
+            item = sub.Value.Items[j];
+            return true;
         }
 
         // Main dropdown
-        var items = _menus[_openIdx].Items;
-        float ddW = CalcDropWidth(items, renderer, ThemeManager.Current);
-        float ddX = MenuHeaderX(_openIdx, renderer);
-        float ddY = Bounds.Height;
-        float y   = ddY;
-        foreach (var it in items)
-        {
-            float rowH = it.IsSep ? 8f : 26f;
-            var   rowR = new Rect(ddX, y, ddW, rowH);
-            if (rowR.Contains(local)) { item = it; return true; }
-            y += rowH;
-        }
-        return false;
+        int i = RowAt(main, _scrollY, local);
+        if (i < 0) return false;
+        item      = main.Items[i];
+        mainIndex = i;
+        return true;
     }
 
-    private static float CalcDropWidth(List<MenuItem> items, Renderer renderer, Theme theme)
+    private float CalcDropWidth(List<MenuItem> items, Renderer renderer, Theme theme)
     {
         float max = 120f;
+        float gutter = Gutter(items);
         foreach (var it in items)
         {
             if (it.IsSep) continue;
-            float w = renderer.MeasureText(it.Label) + 20f;
+            float w = renderer.MeasureText(it.Label) + 20f + gutter;
+            if (gutter == 0f && it.Checked != null && it.SubItems == null)
+                w += 18f;  // space for the tick
             if (it.SubItems != null)
                 w += 20f;  // space for ▶ arrow
             else if (!string.IsNullOrEmpty(it.Shortcut))
@@ -483,6 +591,42 @@ public class MenuBar : Widget
             if (w > max) max = w;
         }
         return max;
+    }
+
+    /// <summary>Width of the check-box column of a drop-down (0 when it has no toggle or the boxes are off).</summary>
+    private float Gutter(List<MenuItem> items)
+    {
+        if (!ShowCheckBoxes) return 0f;
+        foreach (var it in items)
+            if (!it.IsSep && it.Checked != null) return CheckGutter;
+        return 0f;
+    }
+
+    // Marks are drawn as shapes, not glyphs: a GUI font need not have ✓ or ▶.
+    private static void DrawTick(Renderer renderer, float x, float cy, float size, UIColor color)
+    {
+        renderer.DrawLine(x, cy, x + size * 0.38f, cy + size * 0.35f, 2f, color);
+        renderer.DrawLine(x + size * 0.38f, cy + size * 0.35f, x + size, cy - size * 0.4f, 2f, color);
+    }
+
+    private static void DrawCheckBox(Renderer renderer, Theme theme, float x, float cy, bool on, bool enabled)
+    {
+        const float size = 14f;
+        var box = new Rect(x, cy - size * 0.5f, size, size);
+        if (on)
+        {
+            renderer.FillRoundedRect(box, 3f, enabled ? theme.AccentColor : theme.TextDisabledColor);
+            DrawTick(renderer, x + 3f, cy, size - 6f, theme.ButtonTextColor);
+        }
+        else
+        {
+            renderer.StrokeRoundedRect(box, 3f, 1.25f, enabled ? theme.TextMutedColor : theme.TextDisabledColor);
+        }
+    }
+
+    private static void DrawSubArrow(Renderer renderer, float right, float cy, UIColor color)
+    {
+        renderer.FillTriangle(new Vector2(right - 5f, cy - 4.5f), new Vector2(right, cy), new Vector2(right - 5f, cy + 4.5f), color);
     }
 
     private static float CalcDropHeight(List<MenuItem> items, float itemH, float sepH)
@@ -496,44 +640,5 @@ public class MenuBar : Widget
     {
         renderer.SetFont(Font?.Name ?? theme.DefaultFont);
         renderer.SetFontSize(FontSize > 0f ? FontSize : theme.MenuFontSize);
-    }
-
-    /// <summary>Returns the index of the drop-down item at <paramref name="localPos"/>, or -1.</summary>
-    private int GetDropItemIndex(Vector2 localPos, Renderer renderer)
-    {
-        if (_openIdx < 0) return -1;
-        var   items = _menus[_openIdx].Items;
-        float itemH = 26f, sepH = 8f;
-        float ddX   = MenuHeaderX(_openIdx, renderer);
-        float ddW   = CalcDropWidth(items, renderer, ThemeManager.Current);
-        float y     = Bounds.Height;
-        for (int i = 0; i < items.Count; i++)
-        {
-            float rowH = items[i].IsSep ? sepH : itemH;
-            if (new Rect(ddX, y, ddW, rowH).Contains(localPos)) return i;
-            y += rowH;
-        }
-        return -1;
-    }
-
-    /// <summary>Returns the screen-local rect of the sub-menu for the given parent item index, or null.</summary>
-    private Rect? CalcSubMenuRect(int parentIdx, Renderer renderer)
-    {
-        if (_openIdx < 0) return null;
-        var items = _menus[_openIdx].Items;
-        if (parentIdx < 0 || parentIdx >= items.Count) return null;
-        var parent = items[parentIdx];
-        if (parent.SubItems == null) return null;
-
-        float itemH = 26f, sepH = 8f;
-        float ddX   = MenuHeaderX(_openIdx, renderer);
-        float ddW   = CalcDropWidth(items, renderer, ThemeManager.Current);
-        float y     = Bounds.Height;
-        for (int i = 0; i < parentIdx; i++)
-            y += items[i].IsSep ? sepH : itemH;
-
-        float subW = CalcDropWidth(parent.SubItems, renderer, ThemeManager.Current);
-        float subH = CalcDropHeight(parent.SubItems, itemH, sepH);
-        return new Rect(ddX + ddW, y, subW, subH);
     }
 }
