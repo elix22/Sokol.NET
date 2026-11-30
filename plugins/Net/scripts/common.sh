@@ -22,9 +22,12 @@ JOBS="$( (sysctl -n hw.ncpu || nproc) 2>/dev/null || echo 4)"
 IS_WIN=0
 case "${OSTYPE:-}" in msys*|cygwin*|win32*) IS_WIN=1 ;; esac
 wp() { if [ "$IS_WIN" = 1 ]; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+# cmake with Git Bash's argument rewriting OFF: it turns "/Gy" into "C:/Program Files/Git/Gy" and mangles -I paths.
+# Every path given to cmake is already converted by wp(). (git apply keeps the rewriting: it gets POSIX paths.)
+cm() { if [ "$IS_WIN" = 1 ]; then MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' cmake "$@"; else cmake "$@"; fi; }
 if [ "$IS_WIN" = 1 ]; then
     GEN=(-G Ninja)
-    SECTION_FLAGS="/Gy /Gw -I$(wp "$NATIVE")"
+    SECTION_FLAGS="-Gy -Gw -I$(wp "$NATIVE")"
     A_PRE=""; A_EXT=".lib"
 else
     GEN=()
@@ -64,20 +67,20 @@ build_deps() {
     local B="$1"; shift
     local CFG; CFG="$(wp "$NATIVE/mbedtls_user_config.h")"
     rm -rf "$B"
-    cmake ${GEN[@]+"${GEN[@]}"} -S "$(wp "$MBED_SRC")" -B "$(wp "$B/mbedtls")" -DCMAKE_BUILD_TYPE=Release \
+    cm ${GEN[@]+"${GEN[@]}"} -S "$(wp "$MBED_SRC")" -B "$(wp "$B/mbedtls")" -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX="$(wp "$B/mbedtls-install")" \
         -DMBEDTLS_USER_CONFIG_FILE="$CFG" \
         -DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF \
         -DUSE_STATIC_MBEDTLS_LIBRARY=ON -DUSE_SHARED_MBEDTLS_LIBRARY=OFF \
         -DMBEDTLS_FATAL_WARNINGS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
         -DCMAKE_C_FLAGS="$SECTION_FLAGS" "$@"
-    cmake --build "$(wp "$B/mbedtls")" -j "$JOBS"
-    cmake --install "$(wp "$B/mbedtls")" >/dev/null
+    cm --build "$(wp "$B/mbedtls")" -j "$JOBS"
+    cm --install "$(wp "$B/mbedtls")" >/dev/null
 
     # libdatachannel's FindMbedTLS searches pkg-config and the system include dirs, and the NDK / iOS
     # toolchains restrict find_* to their sysroot → pass the locations explicitly.
     local MB="$B/mbedtls-install" MBW; MBW="$(wp "$MB")"
-    cmake ${GEN[@]+"${GEN[@]}"} -S "$(wp "$LDC_SRC")" -B "$(wp "$B/ldc")" -DCMAKE_BUILD_TYPE=Release \
+    cm ${GEN[@]+"${GEN[@]}"} -S "$(wp "$LDC_SRC")" -B "$(wp "$B/ldc")" -DCMAKE_BUILD_TYPE=Release \
         -DUSE_MBEDTLS=ON -DNO_MEDIA=ON -DNO_WEBSOCKET=OFF -DNO_EXAMPLES=ON -DNO_TESTS=ON \
         -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON \
         -DCMAKE_PROJECT_INCLUDE="$(wp "$NATIVE/ldc_project_include.cmake")" \
@@ -89,7 +92,7 @@ build_deps() {
         -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
         -DCMAKE_C_FLAGS="$SECTION_FLAGS" \
         -DCMAKE_CXX_FLAGS="$SECTION_FLAGS" "$@"
-    cmake --build "$(wp "$B/ldc")" --target datachannel-static -j "$JOBS"
+    cm --build "$(wp "$B/ldc")" --target datachannel-static -j "$JOBS"
 
     mkdir -p "$B/deps"
     local a
@@ -104,10 +107,10 @@ build_deps() {
 # build_plugin <build-dir> <extra cmake args…>   →  plugins/Net/libs/…
 build_plugin() {
     local B="$1"; shift
-    cmake ${GEN[@]+"${GEN[@]}"} -S "$(wp "$NATIVE")" -B "$(wp "$B/plugin")" -DCMAKE_BUILD_TYPE=Release -DSOKOLNET_DEPS_DIR="$(wp "$B/deps")" \
+    cm ${GEN[@]+"${GEN[@]}"} -S "$(wp "$NATIVE")" -B "$(wp "$B/plugin")" -DCMAKE_BUILD_TYPE=Release -DSOKOLNET_DEPS_DIR="$(wp "$B/deps")" \
         -DSOKOLNET_MBEDTLS_INCLUDE="$(wp "$B/mbedtls-install/include")" \
         -DSOKOLNET_MBEDTLS_USER_CONFIG="$(wp "$NATIVE/mbedtls_user_config.h")" \
         -DSOKOLNET_RTC_HEADER="$(wp "$LDC_SRC/include/rtc/rtc.h")" \
         -DSOKOLNET_BUILD_TEST="${SOKOLNET_BUILD_TEST:-OFF}" "$@"
-    cmake --build "$(wp "$B/plugin")" -j "$JOBS"
+    cm --build "$(wp "$B/plugin")" -j "$JOBS"
 }
