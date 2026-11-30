@@ -113,6 +113,7 @@ jobs:
     # Ubuntu 22.04 = glibc 2.35, like Sokol.NET's own Linux libraries; native builds on both architectures.
     runs-on: ${{ matrix.runner }}
     strategy:
+      fail-fast: false   # one architecture failing must not hide the other's result
       matrix:
         include:
           - { arch: X64,   runner: ubuntu-22.04 }
@@ -143,6 +144,7 @@ jobs:
     name: Build Windows (${{ matrix.arch }})
     runs-on: windows-latest
     strategy:
+      fail-fast: false   # one architecture failing must not hide the other's result
       matrix:
         include:
           - { arch: x64,   msvc: x64,         test: 'ON' }
@@ -170,7 +172,8 @@ jobs:
     - name: Exports = the same C API as the other platforms
       run: |
         dll=plugins/Net/libs/windows/${{ matrix.arch }}/release/sokol_net.dll
-        dumpbin //exports "$dll" | awk '$1 ~ /^[0-9]+$/ && NF >= 4 {print $4}' | sort > win.txt
+        # export rows only: "ordinal hint RVA name" (the summary "75 number of functions" also starts with a number)
+        dumpbin //exports "$dll" | awk 'NF == 4 && $1 ~ /^[0-9]+$/ && $3 ~ /^[0-9A-F]{8}$/ {print $4}' | sort > win.txt
         extra=$(grep -v -E '^(rtc|sokolnet_)' win.txt || true)
         [ -z "$extra" ] || { echo "::error::$dll exports more than rtc*/sokolnet_*: $extra"; exit 1; }
         grep -q '^sokolnet_http_send$' win.txt || { echo "::error::$dll lacks sokolnet_http_send"; exit 1; }
