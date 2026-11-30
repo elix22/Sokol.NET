@@ -84,7 +84,29 @@ public static class SokolNet
     /// <summary>The bundled CA roots (Mozilla's, PEM, NUL-terminated, owned by the library) for
     /// <see cref="rtcWsConfiguration.caCertificatePemFile"/>.</summary>
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr sokolnet_ca_bundle();
+    /// <summary>2 = has <see cref="sokolnet_http_send"/>.</summary>
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int sokolnet_version();
+
+    // ── one-shot HTTP/1.1 (http:// and https://; see native/sokol_net.h) ────────────────────────────────────
+    /// <summary>A request for <see cref="sokolnet_http_send"/>. Strings are UTF-8, NUL-terminated (the library
+    /// copies everything before the call returns).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct sokolnet_http_request
+    {
+        public IntPtr method;                  // const char*, NULL = "GET"
+        public IntPtr url;                     // const char*, http[s]://host[:port][/path]
+        public IntPtr headers;                 // const char*, extra lines each ending "\r\n", or NULL
+        public IntPtr body;                    // const void*, or NULL
+        public int body_size;
+        public IntPtr ca_pem;                  // const char*, NULL = the bundled roots
+        public int timeout_ms;                 // <= 0 = 15000
+        public IntPtr callback;                // cb(int id, int status, const void* body, int size, const char* error, void* user)
+        public IntPtr user;
+    }
+
+    /// <summary>Starts a request on its own thread: returns its id (&gt; 0), or &lt; 0 and no callback. The callback
+    /// runs ONCE on that thread: error == NULL → status + body (valid only during the call); else status 0.</summary>
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int sokolnet_http_send(in sokolnet_http_request req);
 
     // ── global ───────────────────────────────────────────────────────────────────────────────────────────────
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern void rtcInitLogger(rtcLogLevel level, IntPtr cb);   // cb(rtcLogLevel, const char*)

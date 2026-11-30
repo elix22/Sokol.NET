@@ -11,6 +11,8 @@ project(sokol_net C CXX)
 #
 # Required: -DSOKOLNET_DEPS_DIR=<dir with libdatachannel-static.a libjuice-static.a libusrsctp.a
 #           libmbedtls.a libmbedx509.a libmbedcrypto.a>
+#           -DSOKOLNET_MBEDTLS_INCLUDE=<Mbed TLS include dir> -DSOKOLNET_MBEDTLS_USER_CONFIG=<native/mbedtls_user_config.h>
+#           (sokol_net_http.c uses Mbed TLS directly and must see the configuration the libraries were built with)
 
 set(PLUGIN_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")   # plugins/Net/
 set(LIB_NAME    "sokol_net")
@@ -33,8 +35,13 @@ string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," CA_HEX "${CA_HEX}")
 file(WRITE "${CA_C}" "const unsigned char g_sokol_net_cacert[] = {${CA_HEX}0x00};\n")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CA_PEM}")
 
-add_library(${LIB_NAME} SHARED sokol_net.c "${CA_C}")
-target_include_directories(${LIB_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+if(NOT SOKOLNET_MBEDTLS_INCLUDE OR NOT SOKOLNET_MBEDTLS_USER_CONFIG)
+    message(FATAL_ERROR "sokol_net: set SOKOLNET_MBEDTLS_INCLUDE and SOKOLNET_MBEDTLS_USER_CONFIG")
+endif()
+
+add_library(${LIB_NAME} SHARED sokol_net.c sokol_net_http.c "${CA_C}")
+target_include_directories(${LIB_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${SOKOLNET_MBEDTLS_INCLUDE}")
+target_compile_definitions(${LIB_NAME} PRIVATE MBEDTLS_USER_CONFIG_FILE="${SOKOLNET_MBEDTLS_USER_CONFIG}")
 set_target_properties(${LIB_NAME} PROPERTIES LINKER_LANGUAGE CXX)   # pulls in the C++ runtime libdatachannel needs
 
 # Order matters for static archives: each library before the ones it depends on.

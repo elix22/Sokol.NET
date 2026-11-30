@@ -86,6 +86,8 @@ build_deps() {
 # build_plugin <build-dir> <extra cmake args…>   →  plugins/Net/libs/…
 build_plugin() {
     local B="$1"; shift
-    cmake -S "$NATIVE" -B "$B/plugin" -DCMAKE_BUILD_TYPE=Release -DSOKOLNET_DEPS_DIR="$B/deps" "$@"
+    cmake -S "$NATIVE" -B "$B/plugin" -DCMAKE_BUILD_TYPE=Release -DSOKOLNET_DEPS_DIR="$B/deps" \
+        -DSOKOLNET_MBEDTLS_INCLUDE="$B/mbedtls-install/include" \
+        -DSOKOLNET_MBEDTLS_USER_CONFIG="$NATIVE/mbedtls_user_config.h" "$@"
     cmake --build "$B/plugin" -j "$JOBS"
 }

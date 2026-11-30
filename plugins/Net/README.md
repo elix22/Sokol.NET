@@ -1,4 +1,4 @@
-# sokol_net — WebSocket + WebRTC data channels (Android · iOS · macOS)
+# sokol_net — WebSocket, WebRTC data channels and HTTP(S) requests (Android · iOS · macOS)
 
 Networking plugin for Sokol.NET apps, built on [libdatachannel](https://github.com/paullouisageneau/libdatachannel)
 (v0.24.6) with [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) (3.6 LTS) as its TLS/DTLS backend:
@@ -6,6 +6,9 @@ Networking plugin for Sokol.NET apps, built on [libdatachannel](https://github.c
 - **WebSocket client** — `ws://` and `wss://` with certificate verification (TLS 1.2).
 - **WebRTC data channels** — peer-to-peer over ICE (host / STUN / TURN-over-UDP candidates), reliable-ordered
   or unordered/partially-reliable channels. No audio/video (built with `NO_MEDIA`).
+- **HTTP(S) requests** — one-shot HTTP/1.1 `GET` / `POST` / … over `http://` or `https://` (TLS 1.2 / 1.3, certificate
+  and host-name verification against the bundled roots), for REST calls on targets where .NET's `HttpClient` cannot do
+  TLS (NativeAOT on Android aborts in .NET's crypto).
 - **Bundled CA roots** — Mozilla's root store (`certs/cacert.pem`), embedded in the library and returned by
   `sokolnet_ca_bundle()`. Mbed TLS has no system roots of its own, so pass it for every `wss://` connection.
 
@@ -17,7 +20,7 @@ Networking plugin for Sokol.NET apps, built on [libdatachannel](https://github.c
 | Windows, Linux, Web | — | not yet |
 
 Each library exports only libdatachannel's C API (`rtc*`, see `ext/libdatachannel/include/rtc/rtc.h`) and the
-`sokolnet_*` helpers (`native/sokol_net.h`). The C# bindings are in `managed/SokolNet.cs`.
+`sokolnet_*` helpers and HTTP(S) call (`native/sokol_net.h`, `native/sokol_net_http.c`; `sokolnet_version()` ≥ 2). The C# bindings are in `managed/SokolNet.cs`.
 
 ## Model
 
@@ -30,6 +33,24 @@ rtcSetOpenCallback(ws, (IntPtr)(delegate* unmanaged[Cdecl]<int, IntPtr, void>)&O
 rtcSetMessageCallback(ws, (IntPtr)(delegate* unmanaged[Cdecl]<int, IntPtr, int, IntPtr, void>)&OnMessage);
 // … SokolNet.Send(ws, bytes); rtcDeleteWebSocket(ws);
 ```
+
+HTTP(S) request (one callback, on the request's own thread):
+
+```csharp
+var req = new sokolnet_http_request {
+    method = methodUtf8, url = urlUtf8,            // "POST", "https://example.com/v2/login"
+    headers = headersUtf8,                          // "Authorization: Basic …\r\nContent-Type: application/json\r\n"
+    body = (IntPtr)bodyPtr, body_size = bodyLen, timeout_ms = 15000,
+    callback = (IntPtr)(delegate* unmanaged[Cdecl]<int, int, IntPtr, int, IntPtr, IntPtr, void>)&OnHttpDone,
+};
+int id = sokolnet_http_send(req);                   // > 0, or < 0 = not started (no callback)
+// OnHttpDone(id, status, body, size, error, user): error == NULL → HTTP status + body (valid during the call only);
+// else status 0 and the reason (DNS, connect, TLS, "certificate rejected: …", timeout)
+```
+
+The library copies every argument before `sokolnet_http_send` returns. It sends `Connection: close`, joins chunked
+bodies, follows no redirects, and gives each request its own thread (meant for occasional REST calls, not bulk
+downloads; replies are capped at 32 MB).
 
 ⛔ **Threading.** libdatachannel calls every callback on its own threads (ordered per PeerConnection and per
 channel). Callbacks must be `[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]` static methods
