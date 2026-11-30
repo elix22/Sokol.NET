@@ -25,7 +25,9 @@ done
 for ABI in "${ABIS[@]}"; do
     case "$ABI" in arm64-v8a|x86_64) ;; *) continue ;; esac
     so="$PLUGIN_ROOT/libs/android/$ABI/release/libsokol_net.so"
-    align=$("$READELF" -l "$so" | awk '/LOAD/ {print $NF; exit}')
+    # awk reads to the end: exiting early makes llvm-readelf fail with EPIPE (exit 74), which pipefail turns
+    # into a build failure once its output outgrows the pipe buffer
+    align=$("$READELF" -l "$so" | awk '/LOAD/ && a == "" {a = $NF} END {print a}')
     [ "$align" = "0x4000" ] || { echo "ERROR: $so is not 16 KB aligned ($align)"; exit 1; }
     echo "16 KB alignment OK: $ABI"
 done
