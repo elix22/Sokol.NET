@@ -197,6 +197,7 @@ Samples for [sokol_gp](https://github.com/edubart/sokol_gp) — a minimal, effic
 
 ### Physics
 - **[box3dPhysics](examples/box3dPhysics)** - The [Box3D](https://github.com/erincatto/box3d) samples app ported to C#: all 208 samples (bodies, shapes, joints, collision, character movers, ragdolls, vehicles, benchmarks, determinism, recording and replay) with the native renderer (PBR, cascaded shadows, IBL, GTAO) and a `Sokol.GUI` shell with touch controls. Targets Desktop, Android, iOS, and WebAssembly.
+- **[box2dPhysics](examples/box2dPhysics)** - Real-time [Box2D](https://github.com/erincatto/box2d) 3.2 simulation of up to 300 boxes, circles and triangles that spawn on their own or where you click / tap. Targets Desktop, Android, iOS, and WebAssembly.
 - **[JoltPhysicsDemo](examples/JoltPhysicsDemo)** - Interactive browser with 100+ runnable Jolt Physics demos (rigid bodies, constraints, vehicles, soft bodies, ragdolls, water/buoyancy) with live in-app panel, virtual controls, and a custom water shader with Fresnel shading and transparency. Targets Desktop, Android, iOS, and WebAssembly.
 - **[JoltPhysics](examples/JoltPhysics)** - 10,000 dynamic physics bodies with GPU instancing and multithreading
 - **[BulletPhysics](examples/BulletPhysics)** - 5,000 rigid bodies (cubes and spheres) using Bullet Physics
