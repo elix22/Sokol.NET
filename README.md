@@ -97,8 +97,17 @@ Self-contained add-ons in [`plugins/`](plugins/README.md), opted into per projec
 managed C# source, native backend, build scripts and README, builds into its own
 `plugins/<Name>/libs/`, and never touches the repo-root `libs/`:
 - **Share**: Native share sheet — post a score plus a generated image — Android, iOS, macOS, Windows, Linux
-- **Ads**: AdMob interstitials with UMP consent — Android, iOS
-- **Billing**: One-time in-app purchases (Google Play Billing / StoreKit 2) — Android, iOS
+- **Ads**: AdMob interstitials and rewarded ads with UMP consent — Android, iOS
+- **Billing**: One-time and consumable in-app purchases (Google Play Billing / StoreKit 2) — Android, iOS
+- **Speech**: Platform text-to-speech with offline-voice detection — Android, iOS, macOS, Windows, Linux, Web
+- **Links**: Open a link with the system handler (browser, mail app) — Android, iOS, macOS, Windows, Linux, Web
+- **IncomingLinks**: Receive the link that opened the app (App Links, custom URL schemes) — Android
+- **AppUpdate**: Google Play In-App Updates (flexible flow) — Android
+- **Notifications**: Local scheduled notifications, no push or server — Android, iOS
+- **FilePicker**: The system's open / save pickers, read and write by handle — Android, iOS, macOS, Windows, Linux
+- **Integrity**: App attestation for a game's server (Play Integrity / App Attest) — Android, iOS
+- **Review**: The store's own rating prompt (Play In-App Review / StoreKit) — Android, iOS
+- **Net**: WebSocket client and WebRTC data channels (libdatachannel + Mbed TLS) — Android, iOS, macOS
 
 `Ads` and `Billing` have no desktop or web backend, but their managed layer still completes every
 call through the normal event path, so UI flows compile and behave the same on every platform.
@@ -187,6 +196,7 @@ Samples for [sokol_gp](https://github.com/edubart/sokol_gp) — a minimal, effic
 - **[MiniAudioDemo](examples/MiniAudioDemo)** - Cross-platform audio demo using [miniaudio](https://miniaud.io) — concurrent sound-effect playback, looping music toggle, async asset loading via `SFilesystem`, and a `Sokol.GUI` layout. Targets Desktop, iOS, Android, and WebAssembly.
 
 ### Physics
+- **[box3dPhysics](examples/box3dPhysics)** - The [Box3D](https://github.com/erincatto/box3d) samples app ported to C#: all 208 samples (bodies, shapes, joints, collision, character movers, ragdolls, vehicles, benchmarks, determinism, recording and replay) with the native renderer (PBR, cascaded shadows, IBL, GTAO) and a `Sokol.GUI` shell with touch controls. Targets Desktop, Android, iOS, and WebAssembly.
 - **[JoltPhysicsDemo](examples/JoltPhysicsDemo)** - Interactive browser with 100+ runnable Jolt Physics demos (rigid bodies, constraints, vehicles, soft bodies, ragdolls, water/buoyancy) with live in-app panel, virtual controls, and a custom water shader with Fresnel shading and transparency. Targets Desktop, Android, iOS, and WebAssembly.
 - **[JoltPhysics](examples/JoltPhysics)** - 10,000 dynamic physics bodies with GPU instancing and multithreading
 - **[BulletPhysics](examples/BulletPhysics)** - 5,000 rigid bodies (cubes and spheres) using Bullet Physics
@@ -405,7 +415,7 @@ Sokol.NET/
 │   ├── android/
 │   ├── ios/
 │   └── emscripten/
-├── plugins/          # Optional self-contained add-ons (Share, Ads, Billing)
+├── plugins/          # Optional self-contained add-ons (Share, Ads, Billing, FilePicker, Net, ...)
 ├── tools/            # Build tools and utilities
 │   └── SokolApplicationBuilder/
 ├── bindgen/          # C# binding generator

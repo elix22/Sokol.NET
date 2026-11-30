@@ -16,6 +16,8 @@ Optional, self-contained add-ons that extend Sokol.NET applications.
 | [Notifications](Notifications/README.md) | Android, iOS | Local scheduled notifications (`Notifications.Schedule(id, at, …)`): WorkManager / `UNUserNotificationCenter`, no push or server; permission asked when the app chooses |
 | [FilePicker](FilePicker/README.md) | Android, iOS, macOS, Windows, Linux | The system's file pickers (`FilePicker.Open` / `Save`): open or save anywhere the picker reaches (device, iCloud Drive, Google Drive, Dropbox, ...), read and write by handle, bookmarks for recent files |
 | [Integrity](Integrity/README.md) | Android, iOS | App attestation for a game's server: Play Integrity Standard API tokens (`Integrity.Token(requestHash)`) and Apple App Attest keys + assertions; no-op stub elsewhere |
+| [Review](Review/README.md) | Android, iOS | The store's own rating prompt (`Review.Request()`): Play In-App Review / StoreKit `AppStore.requestReview` (iOS 16+), with Play's `FakeReviewManager` for testing; no-op stub elsewhere |
+| [Net](Net/README.md) | Android, iOS, macOS | WebSocket client (`ws://` / `wss://`) and WebRTC data channels, built on libdatachannel + Mbed TLS with Mozilla's CA roots bundled |
 
 `Ads` and `Billing` have no desktop or web backend. Rather than requiring `#if` at every call site,
 their managed layer stubs each call and completes it through the normal event path (queries fail,
