@@ -7,7 +7,7 @@
 // act on it from the app's own thread. Never call rtcCleanup from a callback.
 //
 // C `bool` fields are one byte → `byte` here (0 / 1). No function returns a struct by value.
-#if __ANDROID__ || __IOS__ || __MACOS__
+#if __ANDROID__ || __IOS__ || __MACOS__ || __LINUX__ || __WINDOWS__
 using System;
 using System.Runtime.InteropServices;
 

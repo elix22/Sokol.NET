@@ -1,6 +1,6 @@
 name: Build Net Plugin
 
-# Builds plugins/Net (sokol_net: libdatachannel + Mbed TLS) for Android, iOS and macOS on every change to the
+# Builds plugins/Net (sokol_net: libdatachannel + Mbed TLS) for Android, iOS, macOS, Linux and Windows on every change to the
 # plugin or its two submodules, and commits the prebuilt outputs back to plugins/Net/libs/ on main — every shipped
 # library is a CI build, never a local one. A change is not done until every job is green.
 
@@ -108,6 +108,79 @@ jobs:
         path: plugins/Net/libs/android/**/*
         retention-days: 30
 
+  build-linux:
+    name: Build Linux (${{ matrix.arch }})
+    # Ubuntu 22.04 = glibc 2.35, like Sokol.NET's own Linux libraries; native builds on both architectures.
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - { arch: X64,   runner: ubuntu-22.04 }
+          - { arch: Arm64, runner: ubuntu-22.04-arm }
+    steps:
+    - uses: actions/checkout@v4
+    - name: Fetch the two submodules (not the whole tree)
+      run: git submodule update --init --recursive --depth 1 ext/libdatachannel ext/mbedtls
+    - name: Setup CMake
+      uses: lukka/get-cmake@latest
+    - name: Build (with the smoke test)
+      run: SOKOLNET_BUILD_TEST=ON SOKOLNET_BUILD_DIR=/tmp/snb ./plugins/Net/scripts/build-linux.sh
+    - name: Smoke test (real https servers)
+      run: /tmp/snb/linux-$(uname -m)/plugin/sokol_net_test
+    - name: Exports = the C API only
+      run: |
+        so=plugins/Net/libs/linux/${{ matrix.arch }}/release/libsokol_net.so
+        extra=$(nm -D --defined-only "$so" | awk '{print $NF}' | grep -v -E '^(rtc|sokolnet_)' || true)
+        [ -z "$extra" ] || { echo "::error::$so exports more than rtc*/sokolnet_*: $extra"; exit 1; }
+        echo "$so: $(nm -D --defined-only "$so" | wc -l) exports, all rtc*/sokolnet_*; needs: $(readelf -d "$so" | grep NEEDED | sed 's/.*\[//; s/\]//' | tr '\n' ' ')"
+    - uses: actions/upload-artifact@v4
+      with:
+        name: net-linux-${{ matrix.arch }}
+        path: plugins/Net/libs/linux/${{ matrix.arch }}/**/*
+        retention-days: 30
+
+  build-windows:
+    name: Build Windows (${{ matrix.arch }})
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        include:
+          - { arch: x64,   msvc: x64,         test: 'ON' }
+          - { arch: arm64, msvc: amd64_arm64, test: 'OFF' }   # cross build: the x64 runner cannot run it
+    defaults:
+      run:
+        shell: bash
+    steps:
+    - uses: actions/checkout@v4
+    - name: Fetch the two submodules (not the whole tree)
+      run: git submodule update --init --recursive --depth 1 ext/libdatachannel ext/mbedtls
+    - name: Setup CMake + Ninja
+      uses: lukka/get-cmake@latest
+    - name: MSVC environment
+      uses: ilammy/msvc-dev-cmd@v1
+      with:
+        arch: ${{ matrix.msvc }}
+    - name: Build
+      run: |
+        rm -f /usr/bin/link.exe   # Git Bash's coreutils `link` would shadow MSVC's link.exe
+        SOKOLNET_BUILD_TEST=${{ matrix.test }} SOKOLNET_BUILD_DIR="$(cygpath -u "$RUNNER_TEMP")/snb" ./plugins/Net/scripts/build-windows.sh ${{ matrix.arch }}
+    - name: Smoke test (real https servers)
+      if: matrix.test == 'ON'
+      run: '"$(cygpath -u "$RUNNER_TEMP")/snb/windows-${{ matrix.arch }}/plugin/sokol_net_test.exe"'
+    - name: Exports = the same C API as the other platforms
+      run: |
+        dll=plugins/Net/libs/windows/${{ matrix.arch }}/release/sokol_net.dll
+        dumpbin //exports "$dll" | awk '$1 ~ /^[0-9]+$/ && NF >= 4 {print $4}' | sort > win.txt
+        extra=$(grep -v -E '^(rtc|sokolnet_)' win.txt || true)
+        [ -z "$extra" ] || { echo "::error::$dll exports more than rtc*/sokolnet_*: $extra"; exit 1; }
+        grep -q '^sokolnet_http_send$' win.txt || { echo "::error::$dll lacks sokolnet_http_send"; exit 1; }
+        echo "$dll: $(wc -l < win.txt) exports, all rtc*/sokolnet_*"
+    - uses: actions/upload-artifact@v4
+      with:
+        name: net-windows-${{ matrix.arch }}
+        path: plugins/Net/libs/windows/${{ matrix.arch }}/**/*
+        retention-days: 30
+
   build-managed:
     name: Managed layer (every platform symbol set)
     runs-on: ubuntu-latest
@@ -142,8 +215,8 @@ jobs:
         done
 
   commit-libs:
-    name: Commit the Android, iOS and macOS libraries
-    needs: [build-macos, build-ios, build-android, build-managed]
+    name: Commit the Android, iOS, macOS, Linux and Windows libraries
+    needs: [build-macos, build-ios, build-android, build-linux, build-windows, build-managed]
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     steps:
@@ -158,19 +231,24 @@ jobs:
         git config user.name "github-actions[bot]"
         git config user.email "github-actions[bot]@users.noreply.github.com"
         mkdir -p plugins/Net/libs/android plugins/Net/libs/macos \
-                 plugins/Net/libs/ios/arm64 plugins/Net/libs/ios/simulator-arm64 plugins/Net/libs/ios/simulator-x64
+                 plugins/Net/libs/ios/arm64 plugins/Net/libs/ios/simulator-arm64 plugins/Net/libs/ios/simulator-x64 \
+                 plugins/Net/libs/linux/X64 plugins/Net/libs/linux/Arm64 plugins/Net/libs/windows/x64 plugins/Net/libs/windows/arm64
         cp -r ../artifacts/net-android/*              plugins/Net/libs/android/
         cp -r ../artifacts/net-macos/*                plugins/Net/libs/macos/
         cp -r ../artifacts/net-ios-device/*           plugins/Net/libs/ios/arm64/
         cp -r ../artifacts/net-ios-simulator-arm64/*  plugins/Net/libs/ios/simulator-arm64/
         cp -r ../artifacts/net-ios-simulator-x64/*    plugins/Net/libs/ios/simulator-x64/
+        cp -r ../artifacts/net-linux-X64/*            plugins/Net/libs/linux/X64/
+        cp -r ../artifacts/net-linux-Arm64/*          plugins/Net/libs/linux/Arm64/
+        cp -r ../artifacts/net-windows-x64/*          plugins/Net/libs/windows/x64/
+        cp -r ../artifacts/net-windows-arm64/*        plugins/Net/libs/windows/arm64/
         LIBS="plugins/Net/libs"
         if [ -z "$(git status --porcelain $LIBS)" ]; then
           echo "No sokol_net library change to commit"
           exit 0
         fi
         git add $LIBS
-        git commit -m "Auto-update built sokol_net libraries (Android, iOS, macOS) [skip ci]" \
+        git commit -m "Auto-update built sokol_net libraries (Android, iOS, macOS, Linux, Windows) [skip ci]" \
                    -m "Generated from commit: ${{ github.sha }}" \
                    -m "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         git pull --rebase origin main

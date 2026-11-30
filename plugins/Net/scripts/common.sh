@@ -15,7 +15,22 @@ LDC_SRC="$REPO_ROOT/ext/libdatachannel"
 MBED_SRC="$REPO_ROOT/ext/mbedtls"
 NATIVE="$PLUGIN_ROOT/native"
 BUILD_ROOT="${SOKOLNET_BUILD_DIR:-${TMPDIR:-/tmp}/sokol-net-build}"
-JOBS="$( (sysctl -n hw.ncpu || nproc) 2>/dev/null )"
+JOBS="$( (sysctl -n hw.ncpu || nproc) 2>/dev/null || echo 4)"
+
+# Windows (Git Bash + MSVC developer environment + Ninja, see build-windows.sh): CMake gets Windows paths,
+# MSVC flags and the .lib archive names; native/ goes on the include path for threading_alt.h.
+IS_WIN=0
+case "${OSTYPE:-}" in msys*|cygwin*|win32*) IS_WIN=1 ;; esac
+wp() { if [ "$IS_WIN" = 1 ]; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+if [ "$IS_WIN" = 1 ]; then
+    GEN=(-G Ninja)
+    SECTION_FLAGS="/Gy /Gw -I$(wp "$NATIVE")"
+    A_PRE=""; A_EXT=".lib"
+else
+    GEN=()
+    SECTION_FLAGS="-ffunction-sections -fdata-sections"
+    A_PRE="lib"; A_EXT=".a"
+fi
 
 for d in "$LDC_SRC/deps/libjuice/CMakeLists.txt" "$LDC_SRC/deps/usrsctp/CMakeLists.txt" "$MBED_SRC/framework/CMakeLists.txt"; do
     [ -f "$d" ] || { echo "Missing $d — run: git submodule update --init --recursive ext/libdatachannel ext/mbedtls"; exit 1; }
@@ -47,47 +62,52 @@ trap revert_patches EXIT
 # build_deps <build-dir> <extra cmake args…>   →  <build-dir>/deps/lib*.a
 build_deps() {
     local B="$1"; shift
-    local CFG="$NATIVE/mbedtls_user_config.h"
+    local CFG; CFG="$(wp "$NATIVE/mbedtls_user_config.h")"
     rm -rf "$B"
-    cmake -S "$MBED_SRC" -B "$B/mbedtls" -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_INSTALL_PREFIX="$B/mbedtls-install" \
+    cmake ${GEN[@]+"${GEN[@]}"} -S "$(wp "$MBED_SRC")" -B "$(wp "$B/mbedtls")" -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX="$(wp "$B/mbedtls-install")" \
         -DMBEDTLS_USER_CONFIG_FILE="$CFG" \
         -DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF \
         -DUSE_STATIC_MBEDTLS_LIBRARY=ON -DUSE_SHARED_MBEDTLS_LIBRARY=OFF \
         -DMBEDTLS_FATAL_WARNINGS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
-        -DCMAKE_C_FLAGS="-ffunction-sections -fdata-sections" "$@"
-    cmake --build "$B/mbedtls" -j "$JOBS"
-    cmake --install "$B/mbedtls" >/dev/null
+        -DCMAKE_C_FLAGS="$SECTION_FLAGS" "$@"
+    cmake --build "$(wp "$B/mbedtls")" -j "$JOBS"
+    cmake --install "$(wp "$B/mbedtls")" >/dev/null
 
     # libdatachannel's FindMbedTLS searches pkg-config and the system include dirs, and the NDK / iOS
     # toolchains restrict find_* to their sysroot → pass the locations explicitly.
-    local MB="$B/mbedtls-install"
-    cmake -S "$LDC_SRC" -B "$B/ldc" -DCMAKE_BUILD_TYPE=Release \
+    local MB="$B/mbedtls-install" MBW; MBW="$(wp "$MB")"
+    cmake ${GEN[@]+"${GEN[@]}"} -S "$(wp "$LDC_SRC")" -B "$(wp "$B/ldc")" -DCMAKE_BUILD_TYPE=Release \
         -DUSE_MBEDTLS=ON -DNO_MEDIA=ON -DNO_WEBSOCKET=OFF -DNO_EXAMPLES=ON -DNO_TESTS=ON \
         -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON \
-        -DCMAKE_PROJECT_INCLUDE="$NATIVE/ldc_project_include.cmake" \
+        -DCMAKE_PROJECT_INCLUDE="$(wp "$NATIVE/ldc_project_include.cmake")" \
         -DSOKOLNET_MBEDTLS_USER_CONFIG="$CFG" \
-        -DMbedTLS_INCLUDE_DIR="$MB/include" \
-        -DMbedTLS_LIBRARY="$MB/lib/libmbedtls.a" \
-        -DMbedCrypto_LIBRARY="$MB/lib/libmbedcrypto.a" \
-        -DMbedX509_LIBRARY="$MB/lib/libmbedx509.a" \
+        -DMbedTLS_INCLUDE_DIR="$MBW/include" \
+        -DMbedTLS_LIBRARY="$MBW/lib/${A_PRE}mbedtls${A_EXT}" \
+        -DMbedCrypto_LIBRARY="$MBW/lib/${A_PRE}mbedcrypto${A_EXT}" \
+        -DMbedX509_LIBRARY="$MBW/lib/${A_PRE}mbedx509${A_EXT}" \
         -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
-        -DCMAKE_C_FLAGS="-ffunction-sections -fdata-sections" \
-        -DCMAKE_CXX_FLAGS="-ffunction-sections -fdata-sections" "$@"
-    cmake --build "$B/ldc" --target datachannel-static -j "$JOBS"
+        -DCMAKE_C_FLAGS="$SECTION_FLAGS" \
+        -DCMAKE_CXX_FLAGS="$SECTION_FLAGS" "$@"
+    cmake --build "$(wp "$B/ldc")" --target datachannel-static -j "$JOBS"
 
     mkdir -p "$B/deps"
-    cp "$B/ldc/libdatachannel-static.a" "$B/deps/"
-    cp "$(find "$B/ldc/deps/libjuice" -name 'libjuice-static.a' | head -1)" "$B/deps/"
-    cp "$(find "$B/ldc/deps/usrsctp" -name 'libusrsctp.a' | head -1)" "$B/deps/"
-    cp "$MB"/lib/libmbedtls.a "$MB"/lib/libmbedx509.a "$MB"/lib/libmbedcrypto.a "$B/deps/"
+    local a
+    for a in datachannel-static juice-static usrsctp; do
+        local f; f="$(find "$B/ldc" -name "${A_PRE}${a}${A_EXT}" | head -1)"
+        [ -n "$f" ] || { echo "Missing ${A_PRE}${a}${A_EXT} under $B/ldc"; exit 1; }
+        cp "$f" "$B/deps/"
+    done
+    for a in mbedtls mbedx509 mbedcrypto; do cp "$MB/lib/${A_PRE}${a}${A_EXT}" "$B/deps/"; done
 }
 
 # build_plugin <build-dir> <extra cmake args…>   →  plugins/Net/libs/…
 build_plugin() {
     local B="$1"; shift
-    cmake -S "$NATIVE" -B "$B/plugin" -DCMAKE_BUILD_TYPE=Release -DSOKOLNET_DEPS_DIR="$B/deps" \
-        -DSOKOLNET_MBEDTLS_INCLUDE="$B/mbedtls-install/include" \
-        -DSOKOLNET_MBEDTLS_USER_CONFIG="$NATIVE/mbedtls_user_config.h" "$@"
-    cmake --build "$B/plugin" -j "$JOBS"
+    cmake ${GEN[@]+"${GEN[@]}"} -S "$(wp "$NATIVE")" -B "$(wp "$B/plugin")" -DCMAKE_BUILD_TYPE=Release -DSOKOLNET_DEPS_DIR="$(wp "$B/deps")" \
+        -DSOKOLNET_MBEDTLS_INCLUDE="$(wp "$B/mbedtls-install/include")" \
+        -DSOKOLNET_MBEDTLS_USER_CONFIG="$(wp "$NATIVE/mbedtls_user_config.h")" \
+        -DSOKOLNET_RTC_HEADER="$(wp "$LDC_SRC/include/rtc/rtc.h")" \
+        -DSOKOLNET_BUILD_TEST="${SOKOLNET_BUILD_TEST:-OFF}" "$@"
+    cmake --build "$(wp "$B/plugin")" -j "$JOBS"
 }

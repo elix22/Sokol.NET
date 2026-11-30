@@ -1,4 +1,4 @@
-# sokol_net — WebSocket, WebRTC data channels and HTTP(S) requests (Android · iOS · macOS)
+# sokol_net — WebSocket, WebRTC data channels and HTTP(S) requests (Android · iOS · macOS · Linux · Windows)
 
 Networking plugin for Sokol.NET apps, built on [libdatachannel](https://github.com/paullouisageneau/libdatachannel)
 (v0.24.6) with [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) (3.6 LTS) as its TLS/DTLS backend:
@@ -17,7 +17,9 @@ Networking plugin for Sokol.NET apps, built on [libdatachannel](https://github.c
 | Android | `libs/android/<abi>/release/libsokol_net.so` | API 26+, c++_static inside, 16 KB page-aligned on arm64-v8a / x86_64 |
 | iOS | `libs/ios/<target>/release/sokol_net.framework` | iOS 15.0+ |
 | macOS | `libs/macos/<arch>/release/libsokol_net.dylib` | macOS 11.0+ |
-| Windows, Linux, Web | — | not yet |
+| Linux | `libs/linux/<X64\|Arm64>/release/libsokol_net.so` | glibc 2.35+ (built on Ubuntu 22.04); libstdc++ linked in |
+| Windows | `libs/windows/<x64\|arm64>/release/sokol_net.dll` | MSVC build; needs the VC++ runtime like `sokol.dll` |
+| Web | — | not planned: use the browser's WebSocket / fetch |
 
 Each library exports only libdatachannel's C API (`rtc*`, see `ext/libdatachannel/include/rtc/rtc.h`) and the
 `sokolnet_*` helpers and HTTP(S) call (`native/sokol_net.h`, `native/sokol_net_http.c`; `sokolnet_version()` ≥ 2). The C# bindings are in `managed/SokolNet.cs`.
@@ -71,7 +73,7 @@ Limits of this build, by design of libjuice (libdatachannel's ICE agent):
        <Link>Plugins\Net\%(Filename)%(Extension)</Link>
    </Compile>
    ```
-   The bindings compile for `__ANDROID__`, `__IOS__` and `__MACOS__`; other builds get nothing. The project needs
+   The bindings compile for `__ANDROID__`, `__IOS__`, `__MACOS__`, `__LINUX__` and `__WINDOWS__`; other builds get nothing. The project needs
    `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` for the function-pointer callbacks.
 2. **`Directory.Build.props`** — native library paths for the APK / app bundle:
    ```xml
@@ -80,8 +82,10 @@ Limits of this build, by design of libjuice (libdatachannel's ICE agent):
       <IOSNativeLibrary_sokol_netPath>../../plugins/Net/libs/ios/arm64/release</IOSNativeLibrary_sokol_netPath>
    </PropertyGroup>
    ```
-3. **macOS** — copy `libs/macos/$(OSArch)/release/libsokol_net.dylib` next to the executable in the app's
-   `CopyCustomContent*` targets (as for the other plugins).
+3. **macOS / Linux / Windows** — copy `libs/macos/$(OSArch)/release/libsokol_net.dylib`,
+   `libs/linux/$(OSArch)/release/libsokol_net.so` or `libs/windows/$(OSArch)/release/sokol_net.dll` next to the
+   executable in the app's `CopyCustomContent*` targets (as for the other plugins). Linux folder names match
+   `$(OSArch)` exactly (`X64`, `Arm64`): Linux paths are case-sensitive.
 4. **Android** — the app needs the `INTERNET` permission.
 
 ## Building
@@ -91,14 +95,20 @@ git submodule update --init --recursive ext/libdatachannel ext/mbedtls
 ./plugins/Net/scripts/build-macos.sh   [arm64|x86_64|all]
 ./plugins/Net/scripts/build-ios.sh     [device|simulator-arm64|simulator-x64|all]
 ANDROID_NDK=/path/to/ndk ./plugins/Net/scripts/build-android.sh [abi…]
+./plugins/Net/scripts/build-linux.sh                 # the machine's own architecture (x86_64 or aarch64)
+./plugins/Net/scripts/build-windows.sh [x64|arm64]   # Git Bash inside an MSVC developer environment, cmake + ninja
 ```
+
+`SOKOLNET_BUILD_TEST=ON` also builds `sokol_net_test` (native/test/), a smoke test of the HTTP(S) call against real
+servers; CI runs it on Linux x64 / arm64 and Windows x64.
 
 The scripts build Mbed TLS and libdatachannel as static libraries (in `$SOKOLNET_BUILD_DIR`, default
 `$TMPDIR/sokol-net-build`), then link them with `native/` into the one library above. The shipped libraries are
 built by CI (`.github/workflows/build-net-plugin.yml`).
 
 - `native/mbedtls_user_config.h` — the Mbed TLS options libdatachannel needs (DTLS-SRTP, threading); used for both
-  builds so they agree.
+  builds so they agree. Windows uses `MBEDTLS_THREADING_ALT` (`threading_alt.h`, SRW locks in `sokol_net_win.c`,
+  installed when the DLL loads); the Windows exports are a `.def` generated from `rtc.h` (minus the media API).
 - `patches/*.patch` — applied to `ext/libdatachannel` for the build and reverted afterwards (the submodule stays
   clean). `0001` exposes `caCertificatePemFile` in `rtcWsConfiguration` (the C API had no way to pass CA roots).
 - `certs/cacert.pem` — Mozilla's CA certificates as extracted by the curl project (https://curl.se/docs/caextract.html).

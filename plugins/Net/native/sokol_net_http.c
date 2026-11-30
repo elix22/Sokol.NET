@@ -5,19 +5,66 @@
 #include "sokol_net.h"
 
 #include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// ── platform layer: sockets, monotonic time, run-once, threads ─────────────────────────────────────────────
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <process.h>
+typedef SOCKET sn_socket;
+typedef int sn_ssize;
+#define SN_INVALID INVALID_SOCKET
+#define sn_close closesocket
+#define poll WSAPoll
+#define strncasecmp _strnicmp
+#define strcasecmp _stricmp
+#define SN_EINTR WSAEINTR
+#define SN_EINPROGRESS WSAEWOULDBLOCK
+static int sn_errno(void) { return WSAGetLastError(); }
+static int sn_is_timeout(int e) { return e == WSAETIMEDOUT || e == WSAEWOULDBLOCK; }
+static const char* sn_strerror(int e, char* buf, size_t n) {
+    if (!FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, (DWORD)e, 0, buf, (DWORD)n, NULL))
+        snprintf(buf, n, "error %d", e);
+    for (char* c = buf; *c; c++) if (*c == '\r' || *c == '\n') *c = ' ';
+    return buf;
+}
+static unsigned long long sn_now_ms(void) { return GetTickCount64(); }
+static void sn_set_nonblocking(sn_socket fd, int on) { u_long m = (u_long)on; ioctlsocket(fd, FIONBIO, &m); }
+#else
 #include <fcntl.h>
 #include <netdb.h>
 #include <poll.h>
 #include <pthread.h>
 #include <stdatomic.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 #include <strings.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
+typedef int sn_socket;
+typedef ssize_t sn_ssize;
+#define SN_INVALID (-1)
+#define sn_close close
+#define SN_EINTR EINTR
+#define SN_EINPROGRESS EINPROGRESS
+static int sn_errno(void) { return errno; }
+static int sn_is_timeout(int e) { return e == EAGAIN || e == EWOULDBLOCK || e == ETIMEDOUT; }
+static const char* sn_strerror(int e, char* buf, size_t n) { snprintf(buf, n, "%s", strerror(e)); return buf; }
+static unsigned long long sn_now_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (unsigned long long)t.tv_sec * 1000ull + (unsigned long long)(t.tv_nsec / 1000000);
+}
+static void sn_set_nonblocking(sn_socket fd, int on) {
+    int fl = fcntl(fd, F_GETFL, 0);
+    fcntl(fd, F_SETFL, on ? (fl | O_NONBLOCK) : (fl & ~O_NONBLOCK));
+}
+#endif
 
 #include "mbedtls/ctr_drbg.h"
 #include "mbedtls/entropy.h"
@@ -26,12 +73,6 @@
 #include "mbedtls/ssl.h"
 #include "mbedtls/x509_crt.h"
 #include "psa/crypto.h"
-
-#if defined(MSG_NOSIGNAL)
-#define SN_SEND_FLAGS MSG_NOSIGNAL
-#else
-#define SN_SEND_FLAGS 0
-#endif
 
 #define SN_MAX_RESPONSE (32 * 1024 * 1024)
 #define SN_DEFAULT_TIMEOUT_MS 15000
@@ -55,9 +96,9 @@ typedef struct {
     char port[8];
     const char* path;
     // connection
-    int fd;
-    struct timespec deadline;
-    char error[256];
+    sn_socket fd;
+    unsigned long long deadline_ms;
+    char error[512];
 } sn_req;
 
 typedef struct {
@@ -65,20 +106,34 @@ typedef struct {
     size_t len, cap;
 } sn_buf;
 
-static atomic_int g_next_id = 1;
-
 // ── the bundled roots, parsed once ──────────────────────────────────────────────────────────────────────────
-static pthread_once_t g_once = PTHREAD_ONCE_INIT;
 static mbedtls_x509_crt g_bundle;
 static int g_bundle_ok;
 
 static void sn_init_once(void) {
+#if defined(_WIN32)
+    WSADATA wsa;
+    WSAStartup(MAKEWORD(2, 2), &wsa);   // reference-counted; libdatachannel's own startup is separate
+#endif
     psa_crypto_init();   // TLS 1.3 needs PSA; idempotent if libdatachannel already did it
     mbedtls_x509_crt_init(&g_bundle);
     const char* pem = (const char*)g_sokol_net_cacert;
     mbedtls_x509_crt_parse(&g_bundle, (const unsigned char*)pem, strlen(pem) + 1);
     g_bundle_ok = g_bundle.version != 0;   // at least one certificate parsed
 }
+
+#if defined(_WIN32)
+static volatile LONG g_next_id = 0;
+static int sn_next_id(void) { return (int)InterlockedIncrement(&g_next_id); }
+static INIT_ONCE g_once = INIT_ONCE_STATIC_INIT;
+static BOOL CALLBACK sn_once_cb(PINIT_ONCE o, PVOID p, PVOID* c) { (void)o; (void)p; (void)c; sn_init_once(); return TRUE; }
+static void sn_once(void) { InitOnceExecuteOnce(&g_once, sn_once_cb, NULL, NULL); }
+#else
+static atomic_int g_next_id = 1;
+static int sn_next_id(void) { return atomic_fetch_add(&g_next_id, 1); }
+static pthread_once_t g_once = PTHREAD_ONCE_INIT;
+static void sn_once(void) { pthread_once(&g_once, sn_init_once); }
+#endif
 
 // ── helpers ─────────────────────────────────────────────────────────────────────────────────────────────────
 static char* sn_strdup(const char* s) {
@@ -90,10 +145,10 @@ static char* sn_strdup(const char* s) {
 }
 
 static int sn_ms_left(const sn_req* r) {
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    long long ms = (long long)(r->deadline.tv_sec - now.tv_sec) * 1000 + (r->deadline.tv_nsec - now.tv_nsec) / 1000000;
-    return ms < 0 ? 0 : (ms > 0x7fffffff ? 0x7fffffff : (int)ms);
+    unsigned long long now = sn_now_ms();
+    if (now >= r->deadline_ms) return 0;
+    unsigned long long ms = r->deadline_ms - now;
+    return ms > 0x7fffffff ? 0x7fffffff : (int)ms;
 }
 
 static int sn_fail(sn_req* r, const char* fmt, const char* detail) {
@@ -161,40 +216,46 @@ static int sn_connect(sn_req* r) {
     int gai = getaddrinfo(r->host, r->port, &hints, &res);
     if (gai != 0) return sn_fail(r, "cannot resolve host: %s", gai_strerror(gai));
 
-    int fd = -1, left = 0;
+    sn_socket fd = SN_INVALID;
+    int left = 0;
+    char eb[160];
     for (struct addrinfo* a = res; a; a = a->ai_next) left++;
-    for (struct addrinfo* a = res; a && fd < 0; a = a->ai_next, left--) {
+    for (struct addrinfo* a = res; a && fd == SN_INVALID; a = a->ai_next, left--) {
         // share the time left between the addresses still to try (a dead IPv6 route must not eat it all)
         int budget = sn_ms_left(r) / left;
         if (budget < 2000) budget = sn_ms_left(r);
         fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
-        if (fd < 0) continue;
+        if (fd == SN_INVALID) continue;
 #if defined(SO_NOSIGPIPE)
         int one = 1;
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
-        int fl = fcntl(fd, F_GETFL, 0);
-        fcntl(fd, F_SETFL, fl | O_NONBLOCK);
-        int c = connect(fd, a->ai_addr, a->ai_addrlen);
-        if (c != 0 && errno == EINPROGRESS) {
+        sn_set_nonblocking(fd, 1);
+        int c = connect(fd, a->ai_addr, (int)a->ai_addrlen);
+        int e = c != 0 ? sn_errno() : 0;
+        if (c != 0 && e == SN_EINPROGRESS) {
             struct pollfd p = { fd, POLLOUT, 0 };
             int pr;
-            do { pr = poll(&p, 1, budget); } while (pr < 0 && errno == EINTR);
+            do { pr = poll(&p, 1, budget); } while (pr < 0 && sn_errno() == SN_EINTR);
             int err = 0;
             socklen_t el = sizeof err;
-            if (pr == 1 && getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &el) == 0 && err == 0) c = 0;
-            else errno = pr == 0 ? ETIMEDOUT : (err ? err : errno);
+            if (pr == 1 && getsockopt(fd, SOL_SOCKET, SO_ERROR, (char*)&err, &el) == 0 && err == 0) c = 0;
+#if defined(_WIN32)
+            else e = pr == 0 ? WSAETIMEDOUT : (err ? err : sn_errno());
+#else
+            else e = pr == 0 ? ETIMEDOUT : (err ? err : sn_errno());
+#endif
         }
         if (c != 0) {
-            snprintf(r->error, sizeof r->error, "cannot connect to %s:%s: %s", r->host, r->port, strerror(errno));
-            close(fd);
-            fd = -1;
+            snprintf(r->error, sizeof r->error, "cannot connect to %s:%s: %s", r->host, r->port, sn_strerror(e, eb, sizeof eb));
+            sn_close(fd);
+            fd = SN_INVALID;
             continue;
         }
-        fcntl(fd, F_SETFL, fl);
+        sn_set_nonblocking(fd, 0);
     }
     freeaddrinfo(res);
-    if (fd < 0) return -1;
+    if (fd == SN_INVALID) return -1;
     r->fd = fd;
     return 0;
 }
@@ -202,18 +263,42 @@ static int sn_connect(sn_req* r) {
 static void sn_set_timeouts(sn_req* r) {
     int ms = sn_ms_left(r);
     if (ms < 1) ms = 1;
+#if defined(_WIN32)
+    DWORD tv = (DWORD)ms;
+#else
     struct timeval tv = { ms / 1000, (ms % 1000) * 1000 };
-    setsockopt(r->fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-    setsockopt(r->fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+#endif
+    setsockopt(r->fd, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tv, sizeof tv);
+    setsockopt(r->fd, SOL_SOCKET, SO_SNDTIMEO, (const char*)&tv, sizeof tv);
+}
+
+static sn_ssize sn_send(sn_req* r, const unsigned char* p, size_t n) {
+    sn_set_timeouts(r);
+#if defined(_WIN32)
+    return send(r->fd, (const char*)p, n > 0x7fffffff ? 0x7fffffff : (int)n, 0);
+#elif defined(MSG_NOSIGNAL)
+    return send(r->fd, p, n, MSG_NOSIGNAL);
+#else
+    return send(r->fd, p, n, 0);   // Apple: SO_NOSIGPIPE is set on the socket
+#endif
+}
+
+static sn_ssize sn_recv(sn_req* r, unsigned char* p, size_t n) {
+    sn_set_timeouts(r);
+#if defined(_WIN32)
+    return recv(r->fd, (char*)p, n > 0x7fffffff ? 0x7fffffff : (int)n, 0);
+#else
+    return recv(r->fd, p, n, 0);
+#endif
 }
 
 // Plain socket I/O: > 0 bytes, 0 = closed, < 0 = error (r->error set).
 static int sn_raw_send(sn_req* r, const unsigned char* p, size_t n) {
+    char eb[160];
     while (n > 0) {
-        sn_set_timeouts(r);
-        ssize_t s = send(r->fd, p, n, SN_SEND_FLAGS);
-        if (s < 0 && errno == EINTR) continue;
-        if (s <= 0) return sn_fail(r, "send failed: %s", strerror(errno));
+        sn_ssize s = sn_send(r, p, n);
+        if (s < 0 && sn_errno() == SN_EINTR) continue;
+        if (s <= 0) return sn_fail(r, "send failed: %s", sn_strerror(sn_errno(), eb, sizeof eb));
         p += s;
         n -= (size_t)s;
     }
@@ -221,33 +306,31 @@ static int sn_raw_send(sn_req* r, const unsigned char* p, size_t n) {
 }
 
 static int sn_raw_recv(sn_req* r, unsigned char* p, size_t n) {
+    char eb[160];
     for (;;) {
-        sn_set_timeouts(r);
-        ssize_t s = recv(r->fd, p, n, 0);
-        if (s < 0 && errno == EINTR) continue;
-        if (s < 0) return sn_fail(r, "receive failed: %s", (errno == EAGAIN || errno == EWOULDBLOCK) ? "timed out" : strerror(errno));
+        sn_ssize s = sn_recv(r, p, n);
+        if (s < 0 && sn_errno() == SN_EINTR) continue;
+        if (s < 0) { int e = sn_errno(); return sn_fail(r, "receive failed: %s", sn_is_timeout(e) ? "timed out" : sn_strerror(e, eb, sizeof eb)); }
         return (int)s;
     }
 }
 
 // Mbed TLS BIO callbacks over the same socket.
 static int sn_bio_send(void* ctx, const unsigned char* p, size_t n) {
-    sn_req* r = (sn_req*)ctx;
-    sn_set_timeouts(r);
-    ssize_t s = send(r->fd, p, n, SN_SEND_FLAGS);
+    sn_ssize s = sn_send((sn_req*)ctx, p, n);
     if (s >= 0) return (int)s;
-    if (errno == EINTR) return MBEDTLS_ERR_SSL_WANT_WRITE;
-    if (errno == EAGAIN || errno == EWOULDBLOCK) return MBEDTLS_ERR_SSL_TIMEOUT;
+    int e = sn_errno();
+    if (e == SN_EINTR) return MBEDTLS_ERR_SSL_WANT_WRITE;
+    if (sn_is_timeout(e)) return MBEDTLS_ERR_SSL_TIMEOUT;
     return MBEDTLS_ERR_NET_SEND_FAILED;
 }
 
 static int sn_bio_recv(void* ctx, unsigned char* p, size_t n) {
-    sn_req* r = (sn_req*)ctx;
-    sn_set_timeouts(r);
-    ssize_t s = recv(r->fd, p, n, 0);
+    sn_ssize s = sn_recv((sn_req*)ctx, p, n);
     if (s >= 0) return (int)s;
-    if (errno == EINTR) return MBEDTLS_ERR_SSL_WANT_READ;
-    if (errno == EAGAIN || errno == EWOULDBLOCK) return MBEDTLS_ERR_SSL_TIMEOUT;
+    int e = sn_errno();
+    if (e == SN_EINTR) return MBEDTLS_ERR_SSL_WANT_READ;
+    if (sn_is_timeout(e)) return MBEDTLS_ERR_SSL_TIMEOUT;
     return MBEDTLS_ERR_NET_RECV_FAILED;
 }
 
@@ -325,15 +408,11 @@ static void sn_run(sn_req* r) {
     mbedtls_ctr_drbg_context drbg;
     mbedtls_x509_crt own_ca;
     mbedtls_x509_crt* ca = &g_bundle;
-    r->fd = -1;
-
-    clock_gettime(CLOCK_MONOTONIC, &r->deadline);
-    r->deadline.tv_sec += r->timeout_ms / 1000;
-    r->deadline.tv_nsec += (long)(r->timeout_ms % 1000) * 1000000;
-    if (r->deadline.tv_nsec >= 1000000000) { r->deadline.tv_sec++; r->deadline.tv_nsec -= 1000000000; }
+    r->fd = SN_INVALID;
+    r->deadline_ms = sn_now_ms() + (unsigned long long)r->timeout_ms;
 
     if (sn_parse_url(r) != 0) goto finish;
-    pthread_once(&g_once, sn_init_once);
+    sn_once();
 
     // the request bytes
     {
@@ -475,7 +554,7 @@ finish:
         mbedtls_entropy_free(&entropy);
         mbedtls_x509_crt_free(&own_ca);
     }
-    if (r->fd >= 0) close(r->fd);
+    if (r->fd != SN_INVALID) sn_close(r->fd);
     if (r->callback) {
         if (done) r->callback(r->id, status, body.data ? body.data : (const unsigned char*)"", (int)body.len, NULL, r->user);
         else r->callback(r->id, 0, NULL, 0, r->error[0] ? r->error : "request failed", r->user);
@@ -485,23 +564,44 @@ finish:
     free(body.data);
 }
 
-static void* sn_thread(void* arg) {
+static void sn_request_thread(void* arg) {
     sn_req* r = (sn_req*)arg;
-    sn_run(r);
+    if (r->callback) sn_run(r);
     free(r->method);
     free(r->url);
     free(r->headers);
     free(r->body);
     free(r->ca_pem);
     free(r);
-    return NULL;
 }
+
+#if defined(_WIN32)
+static unsigned __stdcall sn_thread_main(void* arg) { sn_request_thread(arg); return 0; }
+static int sn_start_thread(sn_req* r) {
+    uintptr_t h = _beginthreadex(NULL, 256 * 1024, sn_thread_main, r, 0, NULL);
+    if (h == 0) return -1;
+    CloseHandle((HANDLE)h);   // detached
+    return 0;
+}
+#else
+static void* sn_thread_main(void* arg) { sn_request_thread(arg); return NULL; }
+static int sn_start_thread(sn_req* r) {
+    pthread_attr_t attr;
+    pthread_t t;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_attr_setstacksize(&attr, 256 * 1024);
+    int rc = pthread_create(&t, &attr, sn_thread_main, r);
+    pthread_attr_destroy(&attr);
+    return rc == 0 ? 0 : -1;
+}
+#endif
 
 int sokolnet_http_send(const sokolnet_http_request* desc) {
     if (!desc || !desc->url || !desc->callback || desc->body_size < 0 || (desc->body_size > 0 && !desc->body)) return -1;
     sn_req* r = (sn_req*)calloc(1, sizeof *r);
     if (!r) return -2;
-    r->id = atomic_fetch_add(&g_next_id, 1);
+    r->id = sn_next_id();
     r->method = sn_strdup(desc->method && desc->method[0] ? desc->method : "GET");
     r->url = sn_strdup(desc->url);
     r->headers = sn_strdup(desc->headers);
@@ -511,21 +611,15 @@ int sokolnet_http_send(const sokolnet_http_request* desc) {
     r->timeout_ms = desc->timeout_ms > 0 ? desc->timeout_ms : SN_DEFAULT_TIMEOUT_MS;
     r->callback = desc->callback;
     r->user = desc->user;
+    int id = r->id;
     if (!r->method || !r->url || (desc->headers && !r->headers) || (desc->ca_pem && !r->ca_pem) || (desc->body_size > 0 && !r->body)) {
-        sn_thread(r);   // frees; no callback was due yet → report through the return value
+        r->callback = NULL;       // not started: no callback, the return value reports it
+        sn_request_thread(r);     // frees
         return -2;
     }
-    int id = r->id;
-    pthread_attr_t attr;
-    pthread_t t;
-    pthread_attr_init(&attr);
-    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-    pthread_attr_setstacksize(&attr, 256 * 1024);
-    int rc = pthread_create(&t, &attr, sn_thread, r);
-    pthread_attr_destroy(&attr);
-    if (rc != 0) {
+    if (sn_start_thread(r) != 0) {
         r->callback = NULL;
-        sn_thread(r);
+        sn_request_thread(r);
         return -3;
     }
     return id;
