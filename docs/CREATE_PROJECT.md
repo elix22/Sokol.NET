@@ -52,9 +52,15 @@ my_game/
 │   └── sokol/           # Sokol API bindings (copied from Sokol.NET/src/sokol)
 ├── wwwroot/              # Web assets (for WebAssembly)
 ├── Directory.Build.props # Build configuration
+├── global.json           # Pins the .NET 10 SDK (see below)
 ├── my_game.csproj       # Desktop project file
 └── my_gameWeb.csproj    # WebAssembly project file
 ```
+
+> **.NET SDK**: Sokol.NET builds with the .NET 10 SDK. The repository root and every created project carry a `global.json`
+> that selects the newest installed .NET 10 SDK (`rollForward: latestFeature`), so a newer .NET (11, previews) installed on the
+> same machine is not picked up by these builds; outside them it is used as usual. `dotnet --version` inside the project shows
+> the SDK in use.
 
 > **Note**: The `imgui/` and `sokol/` folders are automatically copied from the Sokol.NET repository's `src` directory during project creation. This ensures your project always uses the latest API bindings from the repository.
 
