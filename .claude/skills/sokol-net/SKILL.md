@@ -53,6 +53,9 @@ One-time setup: `./register.sh` (writes `~/.sokolnet_config/sokolnet_home`) and
 
 ## Building & running
 
+Step-by-step skills: `sokol-create-example` (new example / project), `sokol-build` (every platform, types, outputs),
+`sokol-deploy-devices` (install + launch on Android and iOS devices).
+
 `tools/SokolApplicationBuilder` is the orchestrator. Invocation pattern:
 
 ```bash
