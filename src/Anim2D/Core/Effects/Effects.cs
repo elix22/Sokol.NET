@@ -39,27 +39,27 @@ namespace Anim2D
 
         static readonly EffectSettingInfo[] BeamSettings =
         {
-            N("length", "Length", 400, 0, 100000), N("width", "Width", 24, 0, 2000), N("core", "Core (of the width)", 0.3f, 0, 1),
+            N("length", "Length", 400, 0, 100000), N("width", "Width", 24, 0, 2000), N("core", "Core", 0.3f, 0, 1),
             C("coreColor", "Core colour", new Rgba(1f, 1f, 1f, 1f)), C("glowColor", "Glow colour", new Rgba(1f, 0.55f, 0.15f, 0.85f)),
-            N("flicker", "Flicker", 0.15f, 0, 1), N("flickerSpeed", "Flicker speed", 18, 0, 200),
+            N("flicker", "Flicker", 0.15f, 0, 1), N("flickerSpeed", "Flicker rate", 18, 0, 200),
             N("wave", "Wave", 0, 0, 1000), N("waveLength", "Wave length", 140, 1, 100000), N("waveSpeed", "Wave speed", 6, -200, 200),
-            N("taper", "Taper (end width)", 1, 0, 4), N("segments", "Segments", 24, 1, 256), N("progress", "Drawn (0 to 1)", 1, 0, 1),
+            N("taper", "Taper", 1, 0, 4), N("segments", "Segments", 24, 1, 256), N("progress", "Drawn", 1, 0, 1),
         };
 
         static readonly EffectSettingInfo[] LightningSettings =
         {
             N("length", "Length", 400, 0, 100000), N("width", "Width", 3, 0, 500), N("glowWidth", "Glow width", 16, 0, 2000),
             C("color", "Colour", new Rgba(0.9f, 0.92f, 1f, 1f)), C("glowColor", "Glow colour", new Rgba(0.45f, 0.5f, 1f, 0.7f)),
-            N("segments", "Segments", 14, 2, 128), N("jag", "Jaggedness", 22, 0, 2000),
-            N("branches", "Branches", 2, 0, 16), N("branchLength", "Branch length", 0.35f, 0, 1),
-            N("strikes", "Strikes a second", 14, 0, 240), N("progress", "Drawn (0 to 1)", 1, 0, 1),
+            N("segments", "Segments", 14, 2, 128), N("jag", "Jagged", 22, 0, 2000),
+            N("branches", "Branches", 2, 0, 16), N("branchLength", "Branch size", 0.35f, 0, 1),
+            N("strikes", "Strikes / s", 14, 0, 240), N("progress", "Drawn", 1, 0, 1),
         };
 
         static readonly EffectSettingInfo[] TrailSettings =
         {
-            N("time", "Length (s)", 0.4f, 0.02f, 10), N("widthStart", "Width at the bone", 18, 0, 2000), N("widthEnd", "Width at the end", 0, 0, 2000),
-            C("colorStart", "Colour at the bone", new Rgba(1f, 1f, 1f, 0.9f)), C("colorEnd", "Colour at the end", new Rgba(0.4f, 0.6f, 1f, 0f)),
-            N("spacing", "Point spacing", 4, 0.5f, 1000),
+            N("time", "Length (s)", 0.4f, 0.02f, 10), N("widthStart", "Width start", 18, 0, 2000), N("widthEnd", "Width end", 0, 0, 2000),
+            C("colorStart", "Colour start", new Rgba(1f, 1f, 1f, 0.9f)), C("colorEnd", "Colour end", new Rgba(0.4f, 0.6f, 1f, 0f)),
+            N("spacing", "Spacing", 4, 0.5f, 1000),
         };
 
         static EffectSettings()
