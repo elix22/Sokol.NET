@@ -13,8 +13,9 @@ namespace Anim2D
     /// points; fills, strokes, opacity and linear / radial gradients are taken from attributes or "style". SVG's y runs down:
     /// it is turned up, and the drawing is centred on the root. "use" (with symbols) and "switch" are followed; a clip path
     /// becomes a clip slot (its first shape); style sheets with simple selectors (tag, .class, #id) are applied; a blur
-    /// filter becomes a soft edge. Not read: text, other filters, masks, patterns - each is reported in
-    /// <see cref="Result.Skipped"/>.
+    /// filter becomes a soft edge; a picture (embedded or a file) becomes an image attachment listed in
+    /// <see cref="Result.Images"/> for the caller to decode and pack. Not read: text, other filters, masks, patterns - each
+    /// is reported in <see cref="Result.Skipped"/>.
     /// </summary>
     public static class Svg
     {
@@ -22,7 +23,18 @@ namespace Anim2D
         {
             public SkeletonData Data = new();
             public readonly List<string> Skipped = new();
+            /// <summary>
+            /// The drawing's pictures, each shown by an image attachment whose path is <see cref="Picture.Name"/> (its
+            /// region is not set: the caller decodes the picture and packs it into a texture page).
+            /// </summary>
+            public readonly List<Picture> Images = new();
         }
+
+        /// <summary>
+        /// A picture of the drawing: its encoded bytes (PNG, JPEG … from a data: address) or the file it names (relative
+        /// to the drawing), and how it fits its box: "none" stretches, anything else keeps its shape inside the box.
+        /// </summary>
+        public sealed record Picture(string Name, byte[]? Bytes, string? File, string Fit, RegionAttachment Attachment);
 
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -47,9 +59,17 @@ namespace Anim2D
             // centre the drawing on the root, y up
             float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
             foreach (var en in w.Entries)
+            {
                 if (en.Shape is { } s)
                     foreach (var c in s.Contours)
                         for (int i = 0; i < c.Knots.Length; i += 2) { x0 = MathF.Min(x0, c.Knots[i]); x1 = MathF.Max(x1, c.Knots[i]); y0 = MathF.Min(y0, c.Knots[i + 1]); y1 = MathF.Max(y1, c.Knots[i + 1]); }
+                if (en.Image is { } im)
+                    for (int k = 0; k < 4; k++)
+                    {
+                        var p = Vector2.Transform(new Vector2(im.X + (k & 1) * im.W, im.Y + (k >> 1) * im.H), im.M);
+                        x0 = MathF.Min(x0, p.X); x1 = MathF.Max(x1, p.X); y0 = MathF.Min(y0, p.Y); y1 = MathF.Max(y1, p.Y);
+                    }
+            }
             float cx = x0 <= x1 ? (x0 + x1) / 2 : 0, cy = y0 <= y1 ? (y0 + y1) / 2 : 0;
             var used = new HashSet<string>();
             var ends = new List<(ClipAttachment clip, int end)>();
@@ -68,6 +88,22 @@ namespace Anim2D
                     var placed = new ShapeAttachment(slotName) { Kind = ShapeKind.Path, Opacity = s.Opacity };
                     placed.Contours.AddRange(s.Contours); placed.Fills.AddRange(s.Fills); placed.Strokes.AddRange(s.Strokes);
                     skin.Set(slot.Index, slotName, placed);
+                }
+                else if (en.Image is { } im)
+                {
+                    // the box's centre, and its axes: x along the picture, up towards the picture's top row (SVG y runs down)
+                    var m = im.M;
+                    var c = Vector2.Transform(new Vector2(im.X + im.W / 2, im.Y + im.H / 2), m);
+                    float rot = MathF.Atan2(-m.M12, m.M11);
+                    float upX = -MathF.Sin(rot), upY = MathF.Cos(rot);
+                    var att = new RegionAttachment(slotName)
+                    {
+                        X = c.X - cx, Y = cy - c.Y, Rotation = rot / M.DegRad, Width = im.W, Height = im.H,
+                        ScaleX = MathF.Sqrt(m.M11 * m.M11 + m.M12 * m.M12), ScaleY = -m.M21 * upX + m.M22 * upY,
+                        Color = new Rgba(1, 1, 1, im.Opacity),
+                    };
+                    skin.Set(slot.Index, slotName, att);
+                    r.Images.Add(new Picture(slotName, im.Bytes, im.File, im.Fit, att));
                 }
                 else
                 {
@@ -191,10 +227,14 @@ namespace Anim2D
         sealed class Entry
         {
             public ShapeAttachment? Shape;
+            public Img? Image;
             public List<Vector2>? Clip;
             public int ClipEnd;
             public string Name = "";
         }
+
+        /// <summary>A picture's box (x, y, width, height in its own units), the transform to drawing units, and its source.</summary>
+        sealed record Img(float X, float Y, float W, float H, Matrix3x2 M, float Opacity, byte[]? Bytes, string? File, string Fit);
 
         sealed class Walker
         {
@@ -288,6 +328,7 @@ namespace Anim2D
                     _depth--;
                     return;
                 }
+                if (tag == "image") { Picture(c, cm, op); return; }
                 var contours = Geometry(c);
                 if (contours == null) { Skipped.Add(tag + (c.Attribute("id") is { } sid ? " " + sid.Value : "")); return; }
                 // paints first: a gradient in the element's box units needs the points before the transform
@@ -309,6 +350,38 @@ namespace Anim2D
                     });
                 if (shape.Fills.Count + shape.Strokes.Count == 0) return;
                 Entries.Add(new Entry { Shape = shape, Name = c.Attribute("id")?.Value ?? tag });
+            }
+
+            /// <summary>A picture: from a data: address (base64 or plain) or a file the drawing names.</summary>
+            void Picture(XElement c, Matrix3x2 cm, float op)
+            {
+                float A(string n) => Num(c.Attribute(n)?.Value, 0);
+                float w = A("width"), h = A("height");
+                var href = c.Attributes().FirstOrDefault(a => a.Name.LocalName == "href")?.Value?.Trim() ?? "";
+                string id = c.Attribute("id")?.Value ?? "image";
+                if (w <= 0 || h <= 0 || href.Length == 0) { Skipped.Add("image " + id + " (no size or no picture)"); return; }
+                byte[]? bytes = null;
+                string? file = null;
+                if (href.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+                {
+                    int comma = href.IndexOf(',');
+                    if (comma < 0) { Skipped.Add("image " + id + " (a damaged data address)"); return; }
+                    string head = href[5..comma];
+                    if (!head.StartsWith("image/", StringComparison.OrdinalIgnoreCase) || head.Contains("svg", StringComparison.OrdinalIgnoreCase))
+                    { Skipped.Add("image " + id + " (" + head + ")"); return; }
+                    string body = href[(comma + 1)..];
+                    try
+                    {
+                        bytes = head.EndsWith(";base64", StringComparison.OrdinalIgnoreCase)
+                            ? Convert.FromBase64String(new string(body.Where(ch => !char.IsWhiteSpace(ch)).ToArray()))
+                            : System.Text.Encoding.Latin1.GetBytes(Uri.UnescapeDataString(body));
+                    }
+                    catch (FormatException) { Skipped.Add("image " + id + " (damaged base64)"); return; }
+                }
+                else if (href.Contains("://", StringComparison.Ordinal)) { Skipped.Add("image " + id + " (on the web)"); return; }
+                else file = Uri.UnescapeDataString(href);
+                string fit = (c.Attribute("preserveAspectRatio")?.Value ?? "xMidYMid meet").Trim();
+                Entries.Add(new Entry { Image = new Img(A("x"), A("y"), w, h, cm, op, bytes, file, fit), Name = id });
             }
 
             /// <summary>

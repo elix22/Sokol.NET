@@ -264,4 +264,37 @@ public class SvgTests
         Assert.Equal(310 + 2 * 4, x1 - x0, 1e-3f);                  // half the stroke past each side (miter limit 4)
         Assert.Equal(50 + 8, y1 - y0, 1e-3f);                       // the filled one, and the stroked one's pad above the top
     }
+
+    [Fact]
+    public void Pictures_become_image_attachments_placed_by_their_box_and_transform()
+    {
+        var png = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3 };       // the bytes only travel: not decoded here
+        string b64 = Convert.ToBase64String(png);
+        var r = Svg.Read($@"<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink'>
+            <rect x='0' y='0' width='200' height='100'/>
+            <image id='photo' x='10' y='20' width='40' height='30' xlink:href='data:image/png;base64,{b64.Insert(4, "\n  ")}'/>
+            <image id='turned' width='20' height='10' transform='translate(100 50) rotate(90)' opacity='0.5' href='data:image/jpeg;base64,{b64}'/>
+            <image id='mirrored' width='20' height='10' transform='translate(150 0) scale(-2 1)' href='pics/a.png'/>
+            <image id='far' width='5' height='5' href='https://example.com/a.png'/>
+          </svg>");
+        Assert.Equal(3, r.Images.Count);
+        Assert.Contains(r.Skipped, x => x.StartsWith("image far"));
+        var photo = r.Images[0];
+        Assert.Equal(png, photo.Bytes);
+        Assert.Equal("xMidYMid meet", photo.Fit);
+        var a = photo.Attachment;
+        // the drawing (0..200 x 0..100) is centred: the photo's centre (30, 35) is at (-70, 15), y up
+        Assert.Equal(-70, a.X, 1e-3f); Assert.Equal(15, a.Y, 1e-3f);
+        Assert.Equal(40, a.Width); Assert.Equal(30, a.Height); Assert.Equal(0, a.Rotation, 1e-3f);
+        var t = r.Images[1].Attachment;
+        Assert.Equal(-90, t.Rotation, 1e-3f);                           // SVG turns clockwise on screen: y up, that is -90
+        Assert.Equal(1, t.ScaleX, 1e-4f); Assert.Equal(1, t.ScaleY, 1e-4f);
+        Assert.Equal(0.5f, t.Color.A, 1e-4f);
+        var m = r.Images[2];
+        Assert.Null(m.Bytes); Assert.Equal("pics/a.png", m.File);
+        // mirrored: turned half round and flipped upright = the same as a flip left to right
+        Assert.Equal(180, MathF.Abs(m.Attachment.Rotation), 1e-3f);
+        Assert.Equal(2, m.Attachment.ScaleX, 1e-4f); Assert.Equal(-1, m.Attachment.ScaleY, 1e-4f);
+        Assert.IsType<RegionAttachment>(r.Data.DefaultSkin!.Get(1, "photo"));
+    }
 }
