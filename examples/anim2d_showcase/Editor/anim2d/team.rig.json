@@ -1,0 +1,276 @@
+{
+  "format": "anim2d-rig",
+  "version": 1,
+  "minReader": 1,
+  "skeleton": {
+    "name": "team",
+    "fps": 30
+  },
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "team",
+      "parent": "root",
+      "x": 0.5,
+      "y": 179.5
+    },
+    {
+      "name": "banner",
+      "parent": "team",
+      "y": 128
+    },
+    {
+      "name": "row",
+      "parent": "team",
+      "length": 20,
+      "x": -224.49998,
+      "y": -86.5
+    }
+  ],
+  "slots": [
+    {
+      "name": "team-panel",
+      "bone": "team",
+      "attachment": "team-panel"
+    },
+    {
+      "name": "banner-red",
+      "bone": "banner",
+      "attachment": "banner-red"
+    },
+    {
+      "name": "team-minus",
+      "bone": "team",
+      "attachment": "team-minus"
+    },
+    {
+      "name": "team-plus",
+      "bone": "team",
+      "attachment": "team-plus"
+    },
+    {
+      "name": "cards",
+      "bone": "row",
+      "attachment": "cards"
+    },
+    {
+      "name": "hit-plus",
+      "bone": "team",
+      "attachment": "hit-plus"
+    },
+    {
+      "name": "hit-minus",
+      "bone": "team",
+      "attachment": "hit-minus"
+    },
+    {
+      "name": "hit-banner",
+      "bone": "team",
+      "attachment": "hit-banner"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "team-panel": {
+          "team-panel": {
+            "type": "image",
+            "width": 605,
+            "height": 325
+          }
+        },
+        "banner-red": {
+          "banner-blue": {
+            "type": "image",
+            "y": -3,
+            "width": 281,
+            "height": 59
+          },
+          "banner-green": {
+            "type": "image",
+            "y": -3,
+            "width": 281,
+            "height": 59
+          },
+          "banner-red": {
+            "type": "image",
+            "y": -3,
+            "width": 281,
+            "height": 59
+          }
+        },
+        "team-minus": {
+          "team-minus": {
+            "type": "image",
+            "x": 210,
+            "y": 128,
+            "width": 49,
+            "height": 49
+          }
+        },
+        "team-plus": {
+          "team-plus": {
+            "type": "image",
+            "x": 265,
+            "y": 128,
+            "width": 49,
+            "height": 49
+          }
+        },
+        "cards": {
+          "cards": {
+            "type": "nested",
+            "skeleton": "card",
+            "scaleX": 0.62,
+            "scaleY": 0.62,
+            "machine": "card",
+            "stepX": 112
+          }
+        },
+        "hit-plus": {
+          "hit-plus": {
+            "type": "hitshape",
+            "shape": "rectangle",
+            "x": 264.5,
+            "y": 128.5,
+            "width": 52,
+            "height": 52
+          }
+        },
+        "hit-minus": {
+          "hit-minus": {
+            "type": "hitshape",
+            "shape": "rectangle",
+            "x": 209.50003,
+            "y": 128.5,
+            "width": 52,
+            "height": 52
+          }
+        },
+        "hit-banner": {
+          "hit-banner": {
+            "type": "hitshape",
+            "shape": "rectangle",
+            "x": -0.49998093,
+            "y": 128.5,
+            "width": 240,
+            "height": 48
+          }
+        }
+      }
+    }
+  ],
+  "events": [],
+  "animations": [],
+  "stateMachines": [
+    {
+      "name": "team",
+      "values": [],
+      "layers": [],
+      "listeners": [
+        {
+          "target": "hit-plus",
+          "on": "click",
+          "actions": [
+            {
+              "do": "event",
+              "name": "add"
+            }
+          ]
+        },
+        {
+          "target": "hit-minus",
+          "on": "click",
+          "actions": [
+            {
+              "do": "event",
+              "name": "remove"
+            }
+          ]
+        },
+        {
+          "target": "hit-banner",
+          "on": "click",
+          "actions": [
+            {
+              "do": "event",
+              "name": "banner"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "dataModels": [
+    {
+      "name": "member",
+      "values": [
+        {
+          "name": "face",
+          "kind": "image",
+          "text": "face-cat"
+        },
+        {
+          "name": "score",
+          "kind": "number",
+          "number": 0.6
+        },
+        {
+          "name": "level",
+          "kind": "number",
+          "number": 1
+        },
+        {
+          "name": "selected",
+          "kind": "boolean"
+        }
+      ],
+      "bindings": []
+    },
+    {
+      "name": "team",
+      "values": [
+        {
+          "name": "members",
+          "kind": "list",
+          "number": 3,
+          "itemModel": "member"
+        },
+        {
+          "name": "banner",
+          "kind": "choice",
+          "options": [
+            "banner-red",
+            "banner-blue",
+            "banner-green"
+          ]
+        },
+        {
+          "name": "count",
+          "kind": "number"
+        }
+      ],
+      "bindings": [
+        {
+          "value": "members",
+          "target": "listRepeat",
+          "name": "cards"
+        },
+        {
+          "value": "banner",
+          "target": "slotAttachment",
+          "name": "banner-red"
+        },
+        {
+          "value": "count",
+          "target": "listSize",
+          "name": "members",
+          "direction": "toSource"
+        }
+      ]
+    }
+  ]
+}

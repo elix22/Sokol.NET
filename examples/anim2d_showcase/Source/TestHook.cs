@@ -133,7 +133,7 @@ static partial class TestHook
         double t = now - _soakStart;
         if (now >= _soakNextScene)
         {
-            _soakScene = _soakScene % 7 + 1;
+            _soakScene = _soakScene % 8 + 1;
             Anim2dShowcaseApp.ShowSceneByNumber(_soakScene);
             _soakNextScene = now + 3;
         }

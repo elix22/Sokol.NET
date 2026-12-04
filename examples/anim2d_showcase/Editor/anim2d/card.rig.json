@@ -1,0 +1,376 @@
+{
+  "format": "anim2d-rig",
+  "version": 1,
+  "minReader": 1,
+  "skeleton": {
+    "name": "card",
+    "fps": 30
+  },
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "card",
+      "parent": "root",
+      "x": 0.5,
+      "y": 99.5
+    },
+    {
+      "name": "stars",
+      "parent": "card",
+      "y": -72
+    },
+    {
+      "name": "bar",
+      "parent": "card",
+      "x": -54,
+      "y": -47
+    },
+    {
+      "name": "face",
+      "parent": "card",
+      "y": 22
+    }
+  ],
+  "slots": [
+    {
+      "name": "card-ring",
+      "bone": "card",
+      "attachment": "card-ring"
+    },
+    {
+      "name": "card-frame",
+      "bone": "card",
+      "attachment": "card-frame"
+    },
+    {
+      "name": "face-cat",
+      "bone": "face",
+      "attachment": "face-cat"
+    },
+    {
+      "name": "card-track",
+      "bone": "card",
+      "attachment": "card-track"
+    },
+    {
+      "name": "bar-fill",
+      "bone": "bar",
+      "attachment": "bar-fill"
+    },
+    {
+      "name": "stars-1",
+      "bone": "stars",
+      "attachment": "stars-1"
+    },
+    {
+      "name": "hit",
+      "bone": "card",
+      "attachment": "hit"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "card-ring": {
+          "card-ring": {
+            "type": "image",
+            "width": 157,
+            "height": 197
+          }
+        },
+        "card-frame": {
+          "card-frame": {
+            "type": "image",
+            "width": 145,
+            "height": 185
+          }
+        },
+        "face-cat": {
+          "face-bunny": {
+            "type": "image",
+            "y": 13,
+            "width": 77,
+            "height": 107
+          },
+          "face-cat": {
+            "type": "image",
+            "y": 4,
+            "width": 85,
+            "height": 89
+          },
+          "face-robot": {
+            "type": "image",
+            "y": 11,
+            "width": 81,
+            "height": 99
+          }
+        },
+        "card-track": {
+          "card-track": {
+            "type": "image",
+            "y": -47,
+            "width": 119,
+            "height": 25
+          }
+        },
+        "bar-fill": {
+          "bar-fill": {
+            "type": "image",
+            "x": 54,
+            "width": 113,
+            "height": 19
+          }
+        },
+        "stars-1": {
+          "stars-1": {
+            "type": "image",
+            "x": -0.5,
+            "y": 0.5,
+            "width": 26,
+            "height": 22
+          },
+          "stars-2": {
+            "type": "image",
+            "x": -0.5,
+            "y": 0.5,
+            "width": 52,
+            "height": 22
+          },
+          "stars-3": {
+            "type": "image",
+            "x": -0.5,
+            "y": 0.5,
+            "width": 78,
+            "height": 22
+          }
+        },
+        "hit": {
+          "hit": {
+            "type": "hitshape",
+            "shape": "rectangle",
+            "x": -0.49999562,
+            "y": 0.5,
+            "width": 140,
+            "height": 180
+          }
+        }
+      }
+    }
+  ],
+  "events": [],
+  "animations": [
+    {
+      "name": "idle",
+      "bones": {
+        "card": {
+          "translate": [
+            {
+              "time": 0,
+              "x": 0,
+              "y": 0
+            },
+            {
+              "time": 0.5,
+              "x": 0,
+              "y": 4
+            },
+            {
+              "time": 1,
+              "x": 0,
+              "y": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "bounce",
+      "duration": 1,
+      "bones": {
+        "card": {
+          "scale": [
+            {
+              "time": 0,
+              "x": 1,
+              "y": 1
+            },
+            {
+              "time": 0.12,
+              "x": 1.14,
+              "y": 1.14
+            },
+            {
+              "time": 0.3,
+              "x": 0.97,
+              "y": 0.97
+            },
+            {
+              "time": 0.42,
+              "x": 1,
+              "y": 1
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "stateMachines": [
+    {
+      "name": "card",
+      "values": [
+        {
+          "name": "bounce",
+          "kind": "trigger"
+        }
+      ],
+      "layers": [
+        {
+          "name": "main",
+          "states": [
+            {
+              "name": "Entry",
+              "kind": "entry",
+              "transitions": [
+                {
+                  "to": "Idle"
+                }
+              ]
+            },
+            {
+              "name": "Exit",
+              "kind": "exit"
+            },
+            {
+              "name": "Any",
+              "kind": "any"
+            },
+            {
+              "name": "Idle",
+              "kind": "animation",
+              "animation": "idle",
+              "transitions": [
+                {
+                  "to": "Bounce",
+                  "duration": 0.05,
+                  "conditions": [
+                    {
+                      "value": "bounce",
+                      "op": "triggered"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "Bounce",
+              "kind": "animation",
+              "animation": "bounce",
+              "loop": false,
+              "transitions": [
+                {
+                  "to": "Idle",
+                  "duration": 0.15,
+                  "exitTime": 0.45
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "listeners": [
+        {
+          "target": "hit",
+          "on": "click",
+          "actions": [
+            {
+              "do": "fire",
+              "name": "bounce"
+            },
+            {
+              "do": "event",
+              "name": "picked"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "dataModels": [
+    {
+      "name": "card",
+      "values": [
+        {
+          "name": "face",
+          "kind": "image",
+          "text": "face-cat"
+        },
+        {
+          "name": "score",
+          "kind": "number",
+          "number": 0.7
+        },
+        {
+          "name": "level",
+          "kind": "number",
+          "number": 3
+        },
+        {
+          "name": "selected",
+          "kind": "boolean"
+        }
+      ],
+      "bindings": [
+        {
+          "value": "face",
+          "target": "slotAttachment",
+          "name": "face-cat"
+        },
+        {
+          "value": "score",
+          "target": "boneScaleX",
+          "name": "bar",
+          "converters": [
+            {
+              "kind": "clamp",
+              "b": 1
+            },
+            {
+              "kind": "smooth",
+              "a": 6
+            }
+          ]
+        },
+        {
+          "value": "level",
+          "target": "slotAttachment",
+          "name": "stars-1",
+          "converters": [
+            {
+              "kind": "clamp",
+              "a": 1,
+              "b": 3
+            },
+            {
+              "kind": "round"
+            },
+            {
+              "kind": "toText"
+            },
+            {
+              "kind": "template",
+              "text": "stars-{0}"
+            }
+          ]
+        },
+        {
+          "value": "selected",
+          "target": "slotAlpha",
+          "name": "card-ring"
+        }
+      ]
+    }
+  ]
+}

@@ -152,8 +152,15 @@ namespace Anim2D
         /// <summary>Frame of the shown attachment's image sequence, or -1 for its setup frame.</summary>
         public int SequenceIndex = -1;
         /// <summary>The instance of the nested skeleton this slot shows, when its attachment is a <see cref="NestedSkeletonAttachment"/>.</summary>
-        public SkeletonInstance? Nested { get; internal set; }
+        public SkeletonInstance? Nested => Part?.Skeleton;
+        /// <summary>The nested part this slot shows (its skeleton, state machine and data values), when it is not repeated.</summary>
+        public NestedPart? Part { get; internal set; }
         internal NestedSkeletonAttachment? NestedFor;
+        /// <summary>True when a list binding repeats the slot's nested part once per item (<see cref="Repeats"/>).</summary>
+        public bool Repeating { get; internal set; }
+        /// <summary>The copies of the nested part, one per list item, when <see cref="Repeating"/>.</summary>
+        public readonly List<NestedPart> Repeats = new();
+        internal NestedSkeletonAttachment? RepeatFor;
         Attachment? _attachment;
 
         internal SkeletonSlot(SlotData data, Bone bone)
@@ -329,10 +336,19 @@ namespace Anim2D
             Tracks.Update(delta);
             Tracks.Apply(this);
             ApplyDrawRules();
+            AnimateNested(delta);
+        }
+
+        /// <summary>
+        /// Advances only the nested parts (their animations, machines and data), as <see cref="Animate"/> does after this
+        /// skeleton's own tracks. For a tool that poses the skeleton itself and still wants its nested parts alive.
+        /// </summary>
+        public void AnimateNested(float delta)
+        {
             foreach (var slot in Slots)
             {
-                var n = SyncNested(slot);
-                n?.Animate(delta);
+                if (slot.Repeating) { foreach (var p in slot.Repeats) p.Animate(delta); continue; }
+                SyncNested(slot)?.Animate(delta);
             }
         }
 
@@ -363,32 +379,61 @@ namespace Anim2D
             if (PhysicsMode == PhysicsMode.Reset) PhysicsMode = PhysicsMode.Run;
             foreach (var slot in Slots)
             {
-                if (SyncNested(slot) is not { } n) continue;
-                slot.NestedFor!.Place(slot.Bone, n);
-                n.PhysicsMode = PhysicsMode == PhysicsMode.Skip ? PhysicsMode.Skip : n.PhysicsMode;
-                n.UpdateWorldTransform();
+                if (slot.Repeating)
+                {
+                    if (slot.Attachment != slot.RepeatFor) { slot.Repeats.Clear(); slot.RepeatFor = null; }
+                    for (int i = 0; i < slot.Repeats.Count; i++) PlaceNested(slot, slot.Repeats[i].Skeleton, i);
+                    continue;
+                }
+                if (SyncNested(slot) is not { } p) continue;
+                PlaceNested(slot, p.Skeleton, 0);
             }
         }
 
-        /// <summary>The slot's nested skeleton, made now if its attachment asks for one.</summary>
-        internal SkeletonInstance? NestedOf(SkeletonSlot slot) => SyncNested(slot);
-
-        /// <summary>Makes, keeps or drops the slot's nested instance to match its attachment. Returns it, or null.</summary>
-        SkeletonInstance? SyncNested(SkeletonSlot slot)
+        void PlaceNested(SkeletonSlot slot, SkeletonInstance n, int item)
         {
-            if (slot.Attachment is not NestedSkeletonAttachment na || !Data.Nested.TryGetValue(na.Skeleton, out var nd))
+            ((NestedSkeletonAttachment)slot.Attachment!).Place(slot.Bone, n, item);
+            n.PhysicsMode = PhysicsMode == PhysicsMode.Skip ? PhysicsMode.Skip : n.PhysicsMode;
+            n.UpdateWorldTransform();
+        }
+
+        /// <summary>The slot's nested skeleton, made now if its attachment asks for one.</summary>
+        internal SkeletonInstance? NestedOf(SkeletonSlot slot) => SyncNested(slot)?.Skeleton;
+
+        /// <summary>The slot's nested part (not repeated), made now if its attachment asks for one.</summary>
+        public NestedPart? PartOf(SkeletonSlot slot) => SyncNested(slot);
+
+        /// <summary>Makes, keeps or drops the slot's nested part to match its attachment. Returns it, or null.</summary>
+        NestedPart? SyncNested(SkeletonSlot slot)
+        {
+            if (slot.Repeating || slot.Attachment is not NestedSkeletonAttachment na || !Data.Nested.TryGetValue(na.Skeleton, out var nd))
             {
-                slot.Nested = null; slot.NestedFor = null;
+                slot.Part = null; slot.NestedFor = null;
                 return null;
             }
-            if (slot.NestedFor != na || slot.Nested == null || slot.Nested.Data != nd)
+            if (slot.NestedFor != na || slot.Part == null || slot.Part.Skeleton.Data != nd)
             {
-                var n = new SkeletonInstance(nd);
-                if (na.Skin != null && nd.FindSkin(na.Skin) is { } skin) { n.SetSkin(skin); n.SetSlotsToSetupPose(); }
-                if (na.Animation != null && nd.FindAnimation(na.Animation) is { } anim) n.Tracks.Play(0, anim, na.Loop);
-                slot.Nested = n; slot.NestedFor = na;
+                slot.Part = new NestedPart(nd, na); slot.NestedFor = na;
             }
-            return slot.Nested;
+            return slot.Part;
+        }
+
+        /// <summary>
+        /// Shows the slot's nested part <paramref name="count"/> times, one copy per list item, each a step further on
+        /// (<see cref="NestedSkeletonAttachment.StepX"/>, <see cref="NestedSkeletonAttachment.StepY"/>). Copies are made
+        /// or dropped only when the count changes. A list binding calls this; a game may too.
+        /// </summary>
+        public void SetRepeatCount(SkeletonSlot slot, int count)
+        {
+            if (!slot.Repeating) { slot.Repeating = true; slot.Part = null; slot.NestedFor = null; }
+            if (slot.Attachment is not NestedSkeletonAttachment na || !Data.Nested.TryGetValue(na.Skeleton, out var nd))
+            {
+                slot.Repeats.Clear(); slot.RepeatFor = null;
+                return;
+            }
+            if (slot.RepeatFor != na) { slot.Repeats.Clear(); slot.RepeatFor = na; }
+            if (slot.Repeats.Count > count) slot.Repeats.RemoveRange(count, slot.Repeats.Count - count);
+            while (slot.Repeats.Count < count) slot.Repeats.Add(new NestedPart(nd, na));
         }
 
         /// <summary>

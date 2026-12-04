@@ -26,10 +26,11 @@ public static unsafe class Anim2dShowcaseApp
         new(5,  "Physics",          "M5",  "Floppy ears and a scarf that swing with every hop, walk and gust of wind"),
         new(6,  "State machine",    "M6",  "The robot driven by data values only: speed blends idle and walk, a trigger, a layer that waves"),
         new(7,  "Data and touch",   "M7",  "A health bar and a menu bound to game values: the bar, its colour and the selector follow the data; the buttons answer touch"),
-        new(8,  "Vector",           "M8",  "Shapes, gradients, trim, soft edges, bones bending paths"),
-        new(9,  "Text",             "M9",  "Hebrew, Arabic and English paragraphs, animated letters, text on a path"),
-        new(10, "Layout",           "M10", "A scrolling list and a card that fits a phone and a tablet"),
-        new(11, "Scripting",        "M11", "A part driven by a C# script hook"),
+        new(8,  "Lists and parts",  "M7",  "A team repeated from a list: each card a nested part with its own state machine and data (picture, bar, stars made as text); tap a card, + or −"),
+        new(9,  "Vector",           "M8",  "Shapes, gradients, trim, soft edges, bones bending paths"),
+        new(10, "Text",             "M9",  "Hebrew, Arabic and English paragraphs, animated letters, text on a path"),
+        new(11, "Layout",           "M10", "A scrolling list and a card that fits a phone and a tablet"),
+        new(12, "Scripting",        "M11", "A part driven by a C# script hook"),
     };
 
     static sg_pass_action _passAction;
@@ -54,6 +55,7 @@ public static unsafe class Anim2dShowcaseApp
         [5] = () => new PhysicsScene(),
         [6] = () => new StateMachineScene(),
         [7] = () => new HudScene(),
+        [8] = () => new TeamScene(),
     };
     static readonly System.Collections.Generic.Dictionary<int, IShowcaseScene> _opened = new();
     static IShowcaseScene? _live;

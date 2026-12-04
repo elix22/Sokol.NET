@@ -1,0 +1,58 @@
+{
+  "format": "anim2d-pages",
+  "version": 1,
+  "minReader": 1,
+  "pages": [
+    {
+      "image": "team.png",
+      "width": 1024,
+      "height": 512,
+      "premultiplied": false,
+      "filter": "linear",
+      "regions": [
+        {
+          "name": "team-panel",
+          "x": 2,
+          "y": 2,
+          "w": 605,
+          "h": 325
+        },
+        {
+          "name": "banner-red",
+          "x": 611,
+          "y": 2,
+          "w": 281,
+          "h": 59
+        },
+        {
+          "name": "banner-blue",
+          "x": 2,
+          "y": 331,
+          "w": 281,
+          "h": 59
+        },
+        {
+          "name": "banner-green",
+          "x": 287,
+          "y": 331,
+          "w": 281,
+          "h": 59
+        },
+        {
+          "name": "team-minus",
+          "x": 572,
+          "y": 331,
+          "w": 49,
+          "h": 49
+        },
+        {
+          "name": "team-plus",
+          "x": 625,
+          "y": 331,
+          "w": 49,
+          "h": 49
+        }
+      ]
+    }
+  ]
+}

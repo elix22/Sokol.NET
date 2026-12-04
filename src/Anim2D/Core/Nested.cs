@@ -18,16 +18,23 @@ namespace Anim2D
         public string? Skin;
         public bool Loop = true;
         public float X, Y, Rotation, ScaleX = 1, ScaleY = 1;
+        /// <summary>The nested skeleton's state machine that runs it (none: <see cref="Animation"/> plays).</summary>
+        public string? Machine;
+        /// <summary>The nested skeleton's data model whose values the parent can set and read (none: its first model).</summary>
+        public string? Model;
+        /// <summary>When the slot repeats the part once per list item: how far apart the copies are, in the bone's space.</summary>
+        public float StepX, StepY;
 
         public NestedSkeletonAttachment(string name) : base(name) { Skeleton = name; }
 
-        /// <summary>Places the nested instance at the bone, by this attachment's offset, turn and scale.</summary>
-        internal void Place(Bone bone, SkeletonInstance nested)
+        /// <summary>Places the nested instance at the bone, by this attachment's offset, turn and scale (copy <paramref name="item"/> of a list one step further on).</summary>
+        internal void Place(Bone bone, SkeletonInstance nested, int item = 0)
         {
             float r = Rotation * M.DegRad, cos = MathF.Cos(r), sin = MathF.Sin(r);
             float la = cos * ScaleX, lb = -sin * ScaleY, lc = sin * ScaleX, ld = cos * ScaleY;
-            nested.X = bone.A * X + bone.B * Y + bone.WorldX;
-            nested.Y = bone.C * X + bone.D * Y + bone.WorldY;
+            float x = X + StepX * item, y = Y + StepY * item;
+            nested.X = bone.A * x + bone.B * y + bone.WorldX;
+            nested.Y = bone.C * x + bone.D * y + bone.WorldY;
             nested.ScaleX = 1; nested.ScaleY = 1;
             nested.RootA = bone.A * la + bone.B * lc; nested.RootB = bone.A * lb + bone.B * ld;
             nested.RootC = bone.C * la + bone.D * lc; nested.RootD = bone.C * lb + bone.D * ld;
@@ -37,6 +44,42 @@ namespace Anim2D
 
 namespace Anim2D
 {
+    /// <summary>
+    /// One nested skeleton shown in a slot: its instance, the state machine that runs it (if its attachment names one) and
+    /// its data values (if its skeleton has a data model), which the parent sets and reads through bindings.
+    /// </summary>
+    public sealed class NestedPart
+    {
+        public readonly SkeletonInstance Skeleton;
+        public readonly StateMachineInstance? Machine;
+        public readonly DataInstance? Values;
+        // A repeated part: which list item model its values were matched to, and the match (part value -> item value).
+        internal DataModelData? MappedFrom;
+        internal int[]? Map;
+        internal int IndexValue = -1;
+
+        internal NestedPart(SkeletonData data, NestedSkeletonAttachment na)
+        {
+            Skeleton = new SkeletonInstance(data);
+            if (na.Skin != null && data.FindSkin(na.Skin) is { } skin) { Skeleton.SetSkin(skin); Skeleton.SetSlotsToSetupPose(); }
+            StateMachineData? md = null;
+            if (na.Machine != null) foreach (var m in data.StateMachines) if (m.Name == na.Machine) md = m;
+            if (md != null) Machine = new StateMachineInstance(Skeleton, md);
+            else if (na.Animation != null && data.FindAnimation(na.Animation) is { } anim) Skeleton.Tracks.Play(0, anim, na.Loop);
+            DataModelData? model = null;
+            foreach (var m in data.DataModels) if (na.Model == null ? model == null : m.Name == na.Model) model = m;
+            if (model != null) Values = new DataInstance(Skeleton, model, Machine == null ? null : new[] { Machine });
+            if (Machine != null) Machine.Bound = Values;
+        }
+
+        internal void Animate(float delta)
+        {
+            if (Machine != null) { Machine.Step(delta, false); return; }
+            Skeleton.Animate(delta);
+            Values?.Apply(delta);
+        }
+    }
+
     public enum NestedAction : byte
     {
         /// <summary>Play <see cref="NestedKey.Animation"/> on track 0 (from its start, or from <see cref="NestedKey.Time"/>).</summary>

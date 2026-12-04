@@ -62,6 +62,14 @@ namespace Anim2D
         readonly TriangleClipper _clipper = new();
         float[] _clipPoly = new float[64];
 
+        void AddTinted(SkeletonInstance nested, Rgba tint)
+        {
+            var keep = nested.Color;
+            nested.Color = keep * tint;
+            Add(nested);
+            nested.Color = keep;
+        }
+
         public void Add(SkeletonInstance skeleton)
         {
             float[] quad = _quad, quadUv = _quadUv, offs = _offs;
@@ -129,15 +137,14 @@ namespace Anim2D
                         indices = m.Triangles;
                         break;
                     }
-                    case NestedSkeletonAttachment when slot.Nested is { } nested:
+                    case NestedSkeletonAttachment when slot.Nested != null || (slot.Repeating && slot.Repeats.Count > 0):
                     {
                         // Drawn in place, tinted by this skeleton and slot. A clip range of this skeleton does not cut it.
                         float[]? clipCopy = clipping ? (float[])_clipPoly.Clone() : null;
-                        var keep = nested.Color;
-                        nested.Color = keep * skeleton.Color * slot.Color;
                         if (clipping) _clipper.End();
-                        Add(nested);
-                        nested.Color = keep;
+                        var tint = skeleton.Color * slot.Color;
+                        if (slot.Repeating) foreach (var p in slot.Repeats) AddTinted(p.Skeleton, tint);
+                        else AddTinted(slot.Nested!, tint);
                         if (clipCopy != null) { _clipPoly = clipCopy; _clipper.Begin(_clipPoly, clipVerts, clipInverse); }
                         if (clipping && clipEnd != null && slot.Data == clipEnd) { clipping = false; _clipper.End(); }
                         continue;

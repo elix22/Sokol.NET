@@ -185,7 +185,13 @@ namespace Anim2D
 
         // ── Update ──
 
-        public void Update(float delta)
+        public void Update(float delta) => Step(delta, true);
+
+        /// <summary>
+        /// One update. A machine of a nested part runs without world transforms (<paramref name="world"/> false): the parent
+        /// skeleton places the part and computes them afterwards.
+        /// </summary>
+        internal void Step(float delta, bool world)
         {
             Events.Clear();
             // Events fired by pointers since the last update are reported with this one.
@@ -211,9 +217,10 @@ namespace Anim2D
             // Blend weights come from the values alone: set before the tracks are applied.
             for (int l = 0; l < _layers.Length; l++) SetBlendWeights(l, Data.Layers[l].States[_layers[l].Current]);
             Skeleton.Animate(delta);
+            BubbleNestedEvents();
             foreach (var j in Data.Joysticks) ApplyJoystick(j);
             Bound?.Apply(delta);
-            Skeleton.UpdateWorldTransform();
+            if (world) Skeleton.UpdateWorldTransform();
             for (int l = 0; l < _layers.Length; l++)
             {
                 var ls = _layers[l];
@@ -355,11 +362,14 @@ namespace Anim2D
         /// </summary>
         public PointerResult Pointer(int finger, float x, float y, PointerPhase phase)
         {
-            if (Data.Listeners.Count == 0) return PointerResult.Miss;
+            // The machines of nested parts (each copy of a repeated part too) hear the pointer first; one that blocks it
+            // keeps it from this machine's own shapes.
+            var nested = PointerNested(finger, x, y, phase);
+            if (Data.Listeners.Count == 0) return nested;
             if (!_fingers.TryGetValue(finger, out var f)) _fingers[finger] = f = new Finger();
             _px = x; _py = y;
             _hits.Update(Skeleton);
-            string? at = phase == PointerPhase.Cancel ? null : _hits.HitTest(x, y)?.slot.Data.Name;
+            string? at = phase == PointerPhase.Cancel || nested == PointerResult.Blocked ? null : _hits.HitTest(x, y)?.slot.Data.Name;
             void Fire(string? target, ListenerKind kind)
             {
                 if (target == null) return;
@@ -397,9 +407,38 @@ namespace Anim2D
             }
             // The answer is about what is under the pointer now: blocked when a listener of that shape blocks, else a hit
             // when there is a shape at all (leaving another shape does not block this one).
-            if (at == null) return PointerResult.Miss;
+            if (at == null) return nested;
             foreach (var l in Data.Listeners) if (l.Target == at && l.Blocks) return PointerResult.Blocked;
             return PointerResult.Hit;
+        }
+
+        PointerResult PointerNested(int finger, float x, float y, PointerPhase phase)
+        {
+            var result = PointerResult.Miss;
+            var order = Skeleton.DrawOrder;
+            for (int i = order.Length - 1; i >= 0; i--)
+            {
+                var slot = order[i];
+                if (slot.Repeating)
+                    for (int k = slot.Repeats.Count - 1; k >= 0; k--) result = Max(result, slot.Repeats[k].Machine?.Pointer(finger, x, y, phase));
+                else result = Max(result, slot.Part?.Machine?.Pointer(finger, x, y, phase));
+            }
+            return result;
+            static PointerResult Max(PointerResult a, PointerResult? b) => b is { } r && r > a ? r : a;
+        }
+
+        /// <summary>Events of nested parts' machines, reported as "slot/event", or "slot/item/event" for a repeated part.</summary>
+        void BubbleNestedEvents()
+        {
+            foreach (var slot in Skeleton.Slots)
+            {
+                if (slot.Repeating)
+                {
+                    for (int k = 0; k < slot.Repeats.Count; k++)
+                        if (slot.Repeats[k].Machine is { Events.Count: > 0 } m) foreach (var e in m.Events) Events.Add($"{slot.Data.Name}/{k}/{e}");
+                }
+                else if (slot.Part?.Machine is { Events.Count: > 0 } m) foreach (var e in m.Events) Events.Add($"{slot.Data.Name}/{e}");
+            }
         }
 
         /// <summary>The bone's animated pose moved to the last pointer (an aim or drag target, usually not keyed).</summary>

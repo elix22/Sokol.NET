@@ -1,0 +1,86 @@
+{
+  "format": "anim2d-pages",
+  "version": 1,
+  "minReader": 1,
+  "pages": [
+    {
+      "image": "card.png",
+      "width": 512,
+      "height": 512,
+      "premultiplied": false,
+      "filter": "linear",
+      "regions": [
+        {
+          "name": "card-ring",
+          "x": 2,
+          "y": 2,
+          "w": 157,
+          "h": 197
+        },
+        {
+          "name": "card-frame",
+          "x": 163,
+          "y": 2,
+          "w": 145,
+          "h": 185
+        },
+        {
+          "name": "face-cat",
+          "x": 2,
+          "y": 203,
+          "w": 85,
+          "h": 89
+        },
+        {
+          "name": "face-bunny",
+          "x": 312,
+          "y": 2,
+          "w": 77,
+          "h": 107
+        },
+        {
+          "name": "face-robot",
+          "x": 393,
+          "y": 2,
+          "w": 81,
+          "h": 99
+        },
+        {
+          "name": "card-track",
+          "x": 91,
+          "y": 203,
+          "w": 119,
+          "h": 25
+        },
+        {
+          "name": "bar-fill",
+          "x": 382,
+          "y": 203,
+          "w": 113,
+          "h": 19
+        },
+        {
+          "name": "stars-1",
+          "x": 214,
+          "y": 203,
+          "w": 26,
+          "h": 22
+        },
+        {
+          "name": "stars-2",
+          "x": 244,
+          "y": 203,
+          "w": 52,
+          "h": 22
+        },
+        {
+          "name": "stars-3",
+          "x": 300,
+          "y": 203,
+          "w": 78,
+          "h": 22
+        }
+      ]
+    }
+  ]
+}

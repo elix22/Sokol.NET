@@ -496,6 +496,7 @@ namespace Anim2D
                         Skeleton = Str(e, "skeleton") ?? name, Animation = Str(e, "animation"), Skin = Str(e, "skin"), Loop = Bool(e, "loop", true),
                         X = Float(e, "x", 0), Y = Float(e, "y", 0), Rotation = Float(e, "rotation", 0),
                         ScaleX = Float(e, "scaleX", 1), ScaleY = Float(e, "scaleY", 1),
+                        Machine = Str(e, "machine"), Model = Str(e, "model"), StepX = Float(e, "stepX", 0), StepY = Float(e, "stepY", 0),
                     };
                 case "mesh":
                 case "linkedmesh":
@@ -1068,6 +1069,9 @@ namespace Anim2D
                     if (!ns.Loop) w.WriteBoolean("loop", false);
                     Num(w, "x", ns.X, 0); Num(w, "y", ns.Y, 0); Num(w, "rotation", ns.Rotation, 0);
                     Num(w, "scaleX", ns.ScaleX, 1); Num(w, "scaleY", ns.ScaleY, 1);
+                    if (ns.Machine != null) w.WriteString("machine", ns.Machine);
+                    if (ns.Model != null) w.WriteString("model", ns.Model);
+                    Num(w, "stepX", ns.StepX, 0); Num(w, "stepY", ns.StepY, 0);
                     break;
                 case MeshAttachment m:
                     if (m.ParentMesh != null)

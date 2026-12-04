@@ -110,9 +110,14 @@ namespace Anim2D
                             o.U8(5); o.Str(pt.Name, st); o.F32(pt.X); o.F32(pt.Y); o.F32(pt.Rotation);
                             break;
                         case NestedSkeletonAttachment ns:
-                            o.U8(8); o.Str(ns.Name, st); o.Str(ns.Skeleton, st); o.Str(ns.Animation, st); o.Str(ns.Skin, st); o.U8(ns.Loop ? (byte)1 : (byte)0);
+                        {
+                            // Type 12 adds the machine, model and repeat step; files without them keep type 8.
+                            bool more = ns.Machine != null || ns.Model != null || ns.StepX != 0 || ns.StepY != 0;
+                            o.U8(more ? (byte)12 : (byte)8); o.Str(ns.Name, st); o.Str(ns.Skeleton, st); o.Str(ns.Animation, st); o.Str(ns.Skin, st); o.U8(ns.Loop ? (byte)1 : (byte)0);
                             o.F32(ns.X); o.F32(ns.Y); o.F32(ns.Rotation); o.F32(ns.ScaleX); o.F32(ns.ScaleY);
+                            if (more) { o.Str(ns.Machine, st); o.Str(ns.Model, st); o.F32(ns.StepX); o.F32(ns.StepY); }
                             break;
+                        }
                         case MeshAttachment m when m.ParentMesh != null:
                         {
                             o.U8(2); o.Str(m.Name, st); o.Str(m.Path, st); o.Color(m.Color); o.U8(m.InheritDeform ? (byte)1 : (byte)0);
@@ -231,6 +236,7 @@ namespace Anim2D
             }
             WriteStateMachines(o, d, st);
             WriteDataModels(o, d, st);
+            WriteDataExtras(o, d, st);
         }
 
         static void WriteSeq(Out o, Sequence? seq)
@@ -514,11 +520,12 @@ namespace Anim2D
                         hs.EditorColor = r.Color();
                         result = hs;
                     }
-                    else if (type == 8)
+                    else if (type is 8 or 12)
                     {
                         var nest = new NestedSkeletonAttachment(r.Str() ?? placeholder);
                         nest.Skeleton = r.Str() ?? nest.Name; nest.Animation = r.Str(); nest.Skin = r.Str(); nest.Loop = r.U8() != 0;
                         nest.X = r.F32(); nest.Y = r.F32(); nest.Rotation = r.F32(); nest.ScaleX = r.F32(); nest.ScaleY = r.F32();
+                        if (type == 12) { nest.Machine = r.Str(); nest.Model = r.Str(); nest.StepX = r.F32(); nest.StepY = r.F32(); }
                         result = nest;
                     }
                     else throw new InvalidDataException("unknown attachment type " + type);
@@ -669,6 +676,7 @@ namespace Anim2D
             }
             if (r.Left >= 4) ReadStateMachines(ref r, d);
             if (r.Left >= 4) ReadDataModels(ref r, d);
+            if (r.Left >= 4) ReadDataExtras(ref r, d);
             foreach (var a in d.Animations)
                 foreach (var t in a.Timelines)
                     if (t is SoloTimeline sol && (sol.SoloIndex < 0 || sol.SoloIndex >= d.Solos.Count)) throw new InvalidDataException("damaged solo key");
