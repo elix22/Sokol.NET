@@ -35,6 +35,11 @@ namespace Anim2D
                 data.Name = Str(sk, "name") ?? "";
                 data.Fps = Float(sk, "fps", 30f);
                 data.ReferenceScale = Float(sk, "referenceScale", 100f);
+                if (sk.TryGetProperty("guides", out var guides))
+                {
+                    if (guides.TryGetProperty("x", out var gx)) foreach (var g in gx.EnumerateArray()) data.GuidesX.Add(g.GetSingle());
+                    if (guides.TryGetProperty("y", out var gy)) foreach (var g in gy.EnumerateArray()) data.GuidesY.Add(g.GetSingle());
+                }
             }
 
             if (root.TryGetProperty("bones", out var bones))
@@ -901,6 +906,13 @@ namespace Anim2D
                 if (data.Name.Length > 0) w.WriteString("name", data.Name);
                 w.WriteNumber("fps", data.Fps);
                 Num(w, "referenceScale", data.ReferenceScale, 100f);
+                if (data.GuidesX.Count > 0 || data.GuidesY.Count > 0)
+                {
+                    w.WriteStartObject("guides");
+                    w.WriteStartArray("x"); for (int i = 0; i < data.GuidesX.Count; i++) w.WriteNumberValue(data.GuidesX[i]); w.WriteEndArray();
+                    w.WriteStartArray("y"); for (int i = 0; i < data.GuidesY.Count; i++) w.WriteNumberValue(data.GuidesY[i]); w.WriteEndArray();
+                    w.WriteEndObject();
+                }
                 w.WriteEndObject();
 
                 w.WriteStartArray("bones");

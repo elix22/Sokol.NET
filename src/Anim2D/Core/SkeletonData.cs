@@ -25,6 +25,11 @@ namespace Anim2D
         public readonly List<ConstraintData> Constraints = new();
         /// <summary>Frames per second the keys were authored at (editor information; playback is continuous).</summary>
         public float Fps = 30f;
+        /// <summary>
+        /// The editor's guide lines (world x of vertical guides, world y of horizontal ones): kept in the project file only,
+        /// never in the game file.
+        /// </summary>
+        public readonly List<float> GuidesX = new(), GuidesY = new();
         /// <summary>The size physics forces are measured in, so a character loaded bigger or smaller moves the same.</summary>
         public float ReferenceScale = 100f;
         /// <summary>Other skeletons shown inside slots (<see cref="NestedSkeletonAttachment"/>), by name. Filled by the game.</summary>
