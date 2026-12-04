@@ -28,6 +28,12 @@ namespace Anim2D
         public int VertexCount;
         public int IndexStart;
         public int IndexCount;
+        /// <summary>
+        /// A static block drawn as it is, moved by the bone transform below (world = A·x + B·y + X, C·x + D·y + Y); the run
+        /// then has no vertices of its own in the list.
+        /// </summary>
+        public StaticBlock? Block;
+        public float A, B, C, D, X, Y;
     }
 
     /// <summary>
@@ -48,7 +54,31 @@ namespace Anim2D
         public ReadOnlySpan<ushort> Indices => _indices.AsSpan(0, IndexCount);
         public IReadOnlyList<DrawRun> Runs => _runs;
 
-        public void Clear() { VertexCount = 0; IndexCount = 0; ClippedTriangles = 0; Culled = 0; _runs.Clear(); }
+        public void Clear() { VertexCount = 0; IndexCount = 0; ClippedTriangles = 0; Culled = 0; StaticVertices = 0; _runs.Clear(); }
+
+        /// <summary>
+        /// Untinted, unclipped vector shapes go as <see cref="StaticBlock"/> runs (bone space, a transform each) instead of
+        /// world vertices: for a renderer that keeps blocks on the GPU. Off by default: the list then holds world vertices only.
+        /// </summary>
+        public bool StaticShapes;
+
+        /// <summary>Vertices drawn from static blocks since the last <see cref="Clear"/> (not in <see cref="Vertices"/>).</summary>
+        public int StaticVertices { get; private set; }
+
+        // the clip in force (its slot and outline), for cutting static shapes in their own bone space
+        SkeletonSlot? _clipSlot;
+        ClipAttachment? _clipAtt;
+        readonly TriangleClipper _localClipper = new();
+        float[] _localPoly = new float[64];
+        readonly List<float> _cutV = new();
+        readonly List<ushort> _cutI = new();
+        static readonly VectorMesh Nothing = new();
+
+        // the static shapes gathered for the next block: on one bone, one blend, one after another
+        readonly List<VectorMesh> _seg = new();
+        Bone? _segBone;
+        BlendState _segBlend;
+        int _segVerts;
 
         /// <summary>
         /// Screen pixels per world unit where the list is drawn (the renderer sets it from its view): vector shapes size their
@@ -70,12 +100,19 @@ namespace Anim2D
         /// <summary>Appends another list's triangles after this one's (runs that match are joined), for lists filled in parallel.</summary>
         public void Append(DrawList other)
         {
-            if (other.VertexCount == 0) { Culled += other.Culled; return; }
+            StaticVertices += other.StaticVertices;
+            if (other._runs.Count == 0) { Culled += other.Culled; return; }
             EnsureCapacity(VertexCount + other.VertexCount, IndexCount + other.IndexCount);
             foreach (var src in other._runs)
             {
+                if (src.Block != null)
+                {
+                    var s = src; s.VertexStart = VertexCount; s.IndexStart = IndexCount;
+                    _runs.Add(s);
+                    continue;
+                }
                 int runIndex = _runs.Count - 1;
-                if (runIndex < 0 || _runs[runIndex].Page != src.Page || _runs[runIndex].Blend != src.Blend
+                if (runIndex < 0 || _runs[runIndex].Block != null || _runs[runIndex].Page != src.Page || _runs[runIndex].Blend != src.Blend
                     || _runs[runIndex].VertexCount + src.VertexCount > MaxVerticesPerRun)
                 {
                     _runs.Add(new DrawRun { Page = src.Page, Blend = src.Blend, VertexStart = VertexCount, IndexStart = IndexCount });
@@ -141,12 +178,14 @@ namespace Anim2D
             foreach (var slot in skeleton.DrawOrder)
             {
                 if (!slot.Bone.Active || !skeleton.ShownBySolo(slot)) continue;
+                if (_seg.Count > 0 && slot.Attachment is not (null or ShapeAttachment)) FlushSegment(ref bx0, ref by0, ref bx1, ref by1);
                 if (slot.Attachment is ClipAttachment clip)
                 {
                     if (_clipPoly.Length < clip.VertexCount * 2) _clipPoly = new float[clip.VertexCount * 2];
                     clip.ComputeWorldVertices(slot, _clipPoly);
                     _clipper.Begin(_clipPoly, clip.VertexCount, clip.Inverse);
                     _clipStamp = Stamp(_clipPoly.AsSpan(0, clip.VertexCount * 2), clip.Inverse);
+                    _clipSlot = slot; _clipAtt = clip;
                     clipVerts = clip.VertexCount;
                     clipInverse = clip.Inverse;
                     clipping = true;
@@ -202,6 +241,29 @@ namespace Anim2D
                     case ShapeAttachment shape:
                     {
                         var tint = skeleton.Color * slot.Color;
+                        // untinted: gathered into a static block (culled as a whole when it is flushed); under a clip, the
+                        // shape cut in its own bone space (kept while the clip keeps its place relative to the bone)
+                        if (StaticShapes && tint.R == 1 && tint.G == 1 && tint.B == 1 && tint.A == 1 && slot.Data.Blend != SlotBlend.Additive
+                            && (!clipping || _clipAtt is { Bones: null }))
+                        {
+                            var sm = shape.MeshFor(Density(slot.Bone));
+                            VectorMesh? use = sm.Pieces.Count == 1 ? sm : null;
+                            if (use != null && clipping) use = CutLocal(shape, sm, slot.Bone);
+                            if (sm.VertexCount == 0 || use != null)
+                            {
+                                if (use != null && use.VertexCount > 0)
+                                {
+                                    var sb = slot.Data.Blend == SlotBlend.Multiply ? BlendState.Multiply : slot.Data.Blend == SlotBlend.Screen ? BlendState.Screen : BlendState.Normal;
+                                    if (_seg.Count > 0 && (_segBone != slot.Bone || _segBlend != sb || _segVerts + use.VertexCount > MaxVerticesPerRun))
+                                        FlushSegment(ref bx0, ref by0, ref bx1, ref by1);
+                                    if (_seg.Count == 0) { _segBone = slot.Bone; _segBlend = sb; }
+                                    _seg.Add(use); _segVerts += use.VertexCount;
+                                }
+                                if (clipping && clipEnd != null && slot.Data == clipEnd) { clipping = false; _clipper.End(); }
+                                continue;
+                            }
+                        }
+                        if (_seg.Count > 0) FlushSegment(ref bx0, ref by0, ref bx1, ref by1);
                         // the cached mesh's box, moved by the bone: wholly outside the view, nothing is done
                         var b = slot.Bone;
                         var box = shape.MeshFor(Density(b)).Bounds;
@@ -295,8 +357,108 @@ namespace Anim2D
                 else AddTriangles(region?.Page, blend, positions, uvs, indices, lightPacked, darkPacked);
                 if (clipping && clipEnd != null && slot.Data == clipEnd) { clipping = false; _clipper.End(); }
             }
+            if (_seg.Count > 0) FlushSegment(ref bx0, ref by0, ref bx1, ref by1);
             _clipper.End();
             skeleton.DrawnBounds = bx0 <= bx1 ? new System.Numerics.Vector4(bx0, by0, bx1, by1) : default;
+        }
+
+        /// <summary>
+        /// The shape's mesh cut by the clip in force, in the shape's bone space: from the shape's cache while the clip has
+        /// the same place relative to the bone (always, when both are on one bone), else cut now and kept. Null when the cut
+        /// would not fit one piece (the shape is then drawn the usual way).
+        /// </summary>
+        VectorMesh? CutLocal(ShapeAttachment shape, VectorMesh sm, Bone bone)
+        {
+            var clip = _clipAtt!;
+            var cb = _clipSlot!.Bone;
+            // R: the clip bone's space to the shape bone's space
+            float ra = 1, rb = 0, rc = 0, rd = 1, rx = 0, ry = 0;
+            if (cb != bone)
+            {
+                float det = bone.A * bone.D - bone.B * bone.C;
+                if (MathF.Abs(det) < 1e-12f) return null;
+                float ia = bone.D / det, ib = -bone.B / det, ic = -bone.C / det, id = bone.A / det;
+                ra = ia * cb.A + ib * cb.C; rb = ia * cb.B + ib * cb.D; rc = ic * cb.A + id * cb.C; rd = ic * cb.B + id * cb.D;
+                float tx = cb.WorldX - bone.WorldX, ty = cb.WorldY - bone.WorldY;
+                rx = ia * tx + ib * ty; ry = ic * tx + id * ty;
+            }
+            lock (shape.ClipCuts)
+                foreach (var c in shape.ClipCuts)
+                    if (c.Source == sm && c.Clip == clip && MathF.Abs(c.A - ra) < 1e-4f && MathF.Abs(c.B - rb) < 1e-4f && MathF.Abs(c.C - rc) < 1e-4f
+                        && MathF.Abs(c.D - rd) < 1e-4f && MathF.Abs(c.X - rx) < 1e-3f && MathF.Abs(c.Y - ry) < 1e-3f)
+                        return c.Result;
+            int n = clip.VertexCount;
+            if (_localPoly.Length < n * 2) _localPoly = new float[n * 2];
+            for (int i = 0; i < n; i++)
+            {
+                float x = clip.Vertices[i * 2], y = clip.Vertices[i * 2 + 1];
+                _localPoly[i * 2] = ra * x + rb * y + rx; _localPoly[i * 2 + 1] = rc * x + rd * y + ry;
+            }
+            _localClipper.Begin(_localPoly, n, clip.Inverse);
+            var box = sm.Bounds;
+            VectorMesh? result;
+            if (_localClipper.Drops(box.X, box.Y, box.Z, box.W)) result = Nothing;
+            else if (_localClipper.Keeps(box.X, box.Y, box.Z, box.W)) result = sm;
+            else
+            {
+                const int stride = 10;
+                int vc = sm.VertexCount;
+                if (_inter.Length < vc * stride) Array.Resize(ref _inter, vc * stride);
+                for (int i = 0; i < vc; i++)
+                {
+                    int o = i * stride;
+                    var col = sm.Colors[i]; var dk = sm.Darks[i];
+                    _inter[o] = sm.Positions[i * 2]; _inter[o + 1] = sm.Positions[i * 2 + 1]; _inter[o + 2] = sm.Uvs[i * 2]; _inter[o + 3] = sm.Uvs[i * 2 + 1];
+                    _inter[o + 4] = col.R; _inter[o + 5] = col.G; _inter[o + 6] = col.B; _inter[o + 7] = col.A; _inter[o + 8] = dk.R; _inter[o + 9] = dk.A;
+                }
+                _cutV.Clear(); _cutI.Clear();
+                var indices = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(sm.Indices);
+                const int chunk = 3 * 4096;
+                for (int from = 0; from < indices.Length; from += chunk)
+                {
+                    _localClipper.ClipInterleaved(_inter.AsSpan(0, vc * stride), stride, indices.Slice(from, Math.Min(chunk, indices.Length - from)));
+                    int baseV = _cutV.Count / stride;
+                    foreach (var f in _localClipper.InterleavedVertices) _cutV.Add(f);
+                    foreach (var i in _localClipper.Indices) _cutI.Add((ushort)(i + baseV));
+                    ClippedTriangles += _localClipper.Indices.Length / 3;
+                }
+                result = _cutV.Count / stride > MaxVerticesPerRun ? null : VectorMesh.FromInterleaved(_cutV, stride, _cutI);
+            }
+            _localClipper.End();
+            if (result == null) return null;
+            lock (shape.ClipCuts)
+            {
+                if (shape.ClipCuts.Count >= 8) shape.ClipCuts.RemoveAt(0);
+                shape.ClipCuts.Add(new ShapeAttachment.ClipCut { Source = sm, Clip = clip, A = ra, B = rb, C = rc, D = rd, X = rx, Y = ry, Result = result });
+            }
+            return result;
+        }
+
+        /// <summary>The gathered static shapes as one block run (or culled as a whole when its box is off the view).</summary>
+        void FlushSegment(ref float bx0, ref float by0, ref float bx1, ref float by1)
+        {
+            var block = StaticBlock.For(_seg);
+            var b = _segBone!;
+            var box = block.Bounds;
+            float sx0 = float.MaxValue, sy0 = float.MaxValue, sx1 = float.MinValue, sy1 = float.MinValue;
+            for (int k = 0; k < 4; k++)
+            {
+                float lx = (k & 1) == 0 ? box.X : box.Z, ly = (k & 2) == 0 ? box.Y : box.W;
+                float wx = b.A * lx + b.B * ly + b.WorldX, wy = b.C * lx + b.D * ly + b.WorldY;
+                if (wx < sx0) sx0 = wx; if (wx > sx1) sx1 = wx; if (wy < sy0) sy0 = wy; if (wy > sy1) sy1 = wy;
+            }
+            bx0 = MathF.Min(bx0, sx0); by0 = MathF.Min(by0, sy0); bx1 = MathF.Max(bx1, sx1); by1 = MathF.Max(by1, sy1);
+            if (Outside(sx0, sy0, sx1, sy1)) Culled += _seg.Count;
+            else
+            {
+                _runs.Add(new DrawRun
+                {
+                    Page = GradientRamps.Page, Blend = _segBlend, VertexStart = VertexCount, IndexStart = IndexCount, Block = block,
+                    A = b.A, B = b.B, C = b.C, D = b.D, X = b.WorldX, Y = b.WorldY,
+                });
+                StaticVertices += block.Vertices.Length;
+            }
+            _seg.Clear(); _segVerts = 0; _segBone = null;
         }
 
         /// <summary>A vector shape: its cached triangles (made again when the pixel density changes much) moved by the bone and tinted.</summary>
@@ -366,7 +528,7 @@ namespace Anim2D
         {
             var blend = slot.Data.Blend switch { SlotBlend.Multiply => BlendState.Multiply, SlotBlend.Screen => BlendState.Screen, _ => BlendState.Normal };
             int runIndex = _runs.Count - 1;
-            if (runIndex < 0 || _runs[runIndex].Page != GradientRamps.Page || _runs[runIndex].Blend != blend
+            if (runIndex < 0 || _runs[runIndex].Block != null || _runs[runIndex].Page != GradientRamps.Page || _runs[runIndex].Blend != blend
                 || _runs[runIndex].VertexCount + d.VCount > MaxVerticesPerRun)
             {
                 _runs.Add(new DrawRun { Page = GradientRamps.Page, Blend = blend, VertexStart = VertexCount, IndexStart = IndexCount });
@@ -495,7 +657,7 @@ namespace Anim2D
             if (vcount > MaxVerticesPerRun) throw new ArgumentException("too many vertices in one attachment");
 
             int runIndex = _runs.Count - 1;
-            if (runIndex < 0 || _runs[runIndex].Page != page || _runs[runIndex].Blend != blend
+            if (runIndex < 0 || _runs[runIndex].Block != null || _runs[runIndex].Page != page || _runs[runIndex].Blend != blend
                 || _runs[runIndex].VertexCount + vcount > MaxVerticesPerRun)
             {
                 _runs.Add(new DrawRun { Page = page, Blend = blend, VertexStart = VertexCount, IndexStart = IndexCount });

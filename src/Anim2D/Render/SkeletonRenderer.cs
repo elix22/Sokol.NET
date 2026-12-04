@@ -35,7 +35,18 @@ namespace Anim2D.Render
     public sealed unsafe class SkeletonRenderer : IDisposable
     {
         readonly PassFormat _format;
-        readonly DrawList _list = new();
+        readonly DrawList _list = new() { StaticShapes = true };
+
+        /// <summary>
+        /// Unchanged vector shapes are kept on the GPU (one buffer per <see cref="StaticBlock"/>, made once) and drawn with
+        /// their bone's transform, so a moving prop costs no vertex work. On by default.
+        /// </summary>
+        public bool KeepShapesOnGpu { get => _list.StaticShapes; set => _list.StaticShapes = value; }
+
+        // the static blocks with GPU buffers, shared by all renderers (one sokol context); freed when not drawn for a while
+        static readonly List<StaticBlock> LiveBlocks = new();
+        static readonly List<StaticBlock> Stale = new();
+        const int StaleFrames = 180;
         sg_shader _shader;
         readonly Dictionary<(BlendState, bool), sg_pipeline> _pipelines = new();
         sg_buffer _vbuf, _ibuf;
@@ -186,7 +197,9 @@ namespace Anim2D.Render
             if (!_inBatch) throw new InvalidOperationException("End called without Begin");
             _inBatch = false;
             LastDrawCalls = 0;
-            if (_list.IndexCount == 0) return;
+            long frame = (long)SApp.sapp_frame_count();
+            if (frame % 60 == 0) FreeStale(frame);
+            if (_list.Runs.Count == 0) return;
             // The gradient ramps of vector shapes: uploaded again when a new gradient was made.
             if (PageTextures.RampVersion != GradientRamps.Version)
             {
@@ -195,7 +208,7 @@ namespace Anim2D.Render
             }
 
             int vbytes = _list.VertexCount * sizeof(DrawVertex), ibytes = _list.IndexCount * sizeof(ushort);
-            if (sg_query_buffer_will_overflow(_vbuf, (nuint)vbytes) || sg_query_buffer_will_overflow(_ibuf, (nuint)ibytes))
+            if (vbytes > 0 && (sg_query_buffer_will_overflow(_vbuf, (nuint)vbytes) || sg_query_buffer_will_overflow(_ibuf, (nuint)ibytes)))
             {
                 // Too much for this frame's buffers: grow them before the next batch and skip this one.
                 while (_vcap * sizeof(DrawVertex) < vbytes * 2) _vcap *= 2;
@@ -204,20 +217,43 @@ namespace Anim2D.Render
                 return;
             }
 
-            int voff, ioff;
-            fixed (DrawVertex* v = _list.Vertices) voff = sg_append_buffer(_vbuf, new sg_range { ptr = v, size = (nuint)vbytes });
-            fixed (ushort* ix = _list.Indices) ioff = sg_append_buffer(_ibuf, new sg_range { ptr = ix, size = (nuint)ibytes });
+            int voff = 0, ioff = 0;
+            if (vbytes > 0)
+            {
+                fixed (DrawVertex* v = _list.Vertices) voff = sg_append_buffer(_vbuf, new sg_range { ptr = v, size = (nuint)vbytes });
+                fixed (ushort* ix = _list.Indices) ioff = sg_append_buffer(_ibuf, new sg_range { ptr = ix, size = (nuint)ibytes });
+            }
 
             var vp = _viewProj;
             sg_pipeline current = default;
+            bool viewOnly = false;      // the uniforms hold the plain view (not a block's transform with it)
             foreach (var run in _list.Runs)
             {
                 var pip = Pipeline(run.Blend, DepthTest);
-                if (pip.id != current.id)
+                if (pip.id != current.id) { sg_apply_pipeline(pip); current = pip; viewOnly = false; }
+                if (run.Block is { } block)
                 {
-                    sg_apply_pipeline(pip);
+                    // a static block: its GPU copy (made once), moved by the bone transform in front of the view
+                    if (block.GpuVertices == 0) Upload(block);
+                    block.LastDrawn = frame;
+                    var model = new Matrix4x4(run.A, run.C, 0, 0, run.B, run.D, 0, 0, 0, 0, 1, 0, run.X, run.Y, 0, 1);
+                    var mvp = model * vp;
+                    sg_apply_uniforms(UB_a2d_skel_params, new sg_range { ptr = &mvp, size = (nuint)sizeof(Matrix4x4) });
+                    viewOnly = false;
+                    var sb = new sg_bindings();
+                    sb.vertex_buffers[0] = new sg_buffer { id = block.GpuVertices };
+                    sb.index_buffer = new sg_buffer { id = block.GpuIndices };
+                    sb.views[VIEW_a2d_skel_tex] = GradientRamps.Page.RendererHandle != 0 ? new sg_view { id = GradientRamps.Page.RendererHandle } : _whiteView;
+                    sb.samplers[SMP_a2d_skel_smp] = _linear;
+                    sg_apply_bindings(sb);
+                    sg_draw(0, (uint)block.Indices.Length, 1);
+                    LastDrawCalls++;
+                    continue;
+                }
+                if (!viewOnly)
+                {
                     sg_apply_uniforms(UB_a2d_skel_params, new sg_range { ptr = &vp, size = (nuint)sizeof(Matrix4x4) });
-                    current = pip;
+                    viewOnly = true;
                 }
                 var bind = new sg_bindings();
                 bind.vertex_buffers[0] = _vbuf;
@@ -233,8 +269,50 @@ namespace Anim2D.Render
             }
         }
 
+        static void Upload(StaticBlock block)
+        {
+            fixed (DrawVertex* v = block.Vertices)
+                block.GpuVertices = sg_make_buffer(new sg_buffer_desc
+                {
+                    usage = { vertex_buffer = true, immutable = true },
+                    data = new sg_range { ptr = v, size = (nuint)(block.Vertices.Length * sizeof(DrawVertex)) },
+                    label = "a2d-static-vertices",
+                }).id;
+            fixed (ushort* ix = block.Indices)
+                block.GpuIndices = sg_make_buffer(new sg_buffer_desc
+                {
+                    usage = { index_buffer = true, immutable = true },
+                    data = new sg_range { ptr = ix, size = (nuint)(block.Indices.Length * sizeof(ushort)) },
+                    label = "a2d-static-indices",
+                }).id;
+            LiveBlocks.Add(block);
+        }
+
+        /// <summary>GPU copies of blocks not drawn for a while are freed (made again if drawn again).</summary>
+        static void FreeStale(long frame)
+        {
+            Stale.Clear();
+            foreach (var b in LiveBlocks) if (frame - b.LastDrawn > StaleFrames) Stale.Add(b);
+            foreach (var b in Stale) Free(b);
+        }
+
+        static void Free(StaticBlock b)
+        {
+            sg_destroy_buffer(new sg_buffer { id = b.GpuVertices });
+            sg_destroy_buffer(new sg_buffer { id = b.GpuIndices });
+            b.GpuVertices = b.GpuIndices = 0;
+            LiveBlocks.Remove(b);
+        }
+
+        /// <summary>Frees every static block's GPU copy (they are made again when drawn).</summary>
+        public static void FreeStaticBlocks()
+        {
+            while (LiveBlocks.Count > 0) Free(LiveBlocks[^1]);
+        }
+
         public void Dispose()
         {
+            FreeStaticBlocks();
             foreach (var p in _pipelines.Values) sg_destroy_pipeline(p);
             _pipelines.Clear();
             sg_destroy_buffer(_vbuf); sg_destroy_buffer(_ibuf);

@@ -174,11 +174,24 @@ namespace Anim2D
         }
 
         /// <summary>Call after changing the shape's settings: its triangles are made again on the next draw.</summary>
-        public void Changed() { _version++; Array.Clear(_meshes); }
+        public void Changed() { _version++; Array.Clear(_meshes); lock (ClipCuts) ClipCuts.Clear(); }
         internal int Version => _version;
 
         System.Numerics.Vector4 _box;
         int _boxVersion = -1;
+
+        /// <summary>
+        /// The shape cut by a clip that stays put relative to it, in the shape's bone space: made once, kept while the clip
+        /// keeps the same place relative to the bone (<see cref="DrawList.StaticShapes"/>). Shared by every skeleton.
+        /// </summary>
+        internal sealed class ClipCut
+        {
+            public VectorMesh Source = null!;
+            public ClipAttachment Clip = null!;
+            public float A, B, C, D, X, Y;
+            public VectorMesh Result = null!;
+        }
+        internal readonly List<ClipCut> ClipCuts = new();
 
         /// <summary>
         /// The box the shape covers in its bone's space (min x, min y, max x, max y): the outline's knots, widened by half

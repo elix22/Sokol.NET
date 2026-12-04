@@ -71,6 +71,8 @@ namespace Anim2D
         /// indices reach (a huge imported drawing), when its parts are built as separate pieces.
         /// </summary>
         public readonly List<(int VertexStart, int VertexCount, int IndexStart, int IndexCount)> Pieces = new();
+        /// <summary>The static blocks that start with this mesh (<see cref="StaticBlock.For"/>).</summary>
+        internal readonly List<StaticBlock> Blocks = new();
         int _pieceStart;
         /// <summary>The colours packed once (light and dark), for drawing without a tint: copied, not computed, each frame.</summary>
         internal uint[] PackedLights = Array.Empty<uint>(), PackedDarks = Array.Empty<uint>();
@@ -89,6 +91,25 @@ namespace Anim2D
             Bounds = x0 <= x1 ? new System.Numerics.Vector4(x0, y0, x1, y1) : default;
             PackedLights = new uint[VertexCount]; PackedDarks = new uint[VertexCount];
             for (int i = 0; i < VertexCount; i++) { PackedLights[i] = Colors[i].Pack(); PackedDarks[i] = Darks[i].Pack(); }
+        }
+
+        /// <summary>A mesh from clipped vertices (x, y, u, v, light r g b a, dark r a), one piece.</summary>
+        internal static VectorMesh FromInterleaved(List<float> v, int stride, List<ushort> indices)
+        {
+            var m = new VectorMesh();
+            int n = v.Count / stride;
+            for (int i = 0; i < n; i++)
+            {
+                int o = i * stride;
+                m.Positions.Add(v[o]); m.Positions.Add(v[o + 1]);
+                m.Uvs.Add(v[o + 2]); m.Uvs.Add(v[o + 3]);
+                m.Colors.Add(new Rgba(v[o + 4], v[o + 5], v[o + 6], v[o + 7]));
+                m.Darks.Add(new Rgba(v[o + 8], 0, 0, v[o + 9]));
+            }
+            m.Indices.AddRange(indices);
+            m.Pieces.Add((0, n, 0, indices.Count));
+            m.Pack();
+            return m;
         }
 
         int Add(Vector2 p, float coverage)

@@ -64,6 +64,7 @@ namespace Anim2D
             {
                 l.Clear();
                 l.PixelsPerUnit = target.PixelsPerUnit;
+                l.StaticShapes = target.StaticShapes;
                 l.CopyView(target);
             }
             Run();

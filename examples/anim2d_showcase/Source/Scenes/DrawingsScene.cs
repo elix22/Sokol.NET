@@ -23,13 +23,13 @@ sealed class DrawingsScene : IShowcaseScene
     string? _error;
     bool _moving = true;
     float _time, _zoom = 1;
-    int _vertices;
+    int _vertices, _gpuVertices;
     double _avgMs, _last;
     readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
 
     public bool Ready => _data.Count == Names.Length;
     public string Status => _error ?? (Ready
-        ? $"{_shown.Count} drawings · {_vertices / 1000}k vertices · {(_moving ? "moving" : "still")} · frame {_avgMs:0.0} ms ({1000 / Math.Max(_avgMs, 0.1):0} fps)"
+        ? $"{_shown.Count} drawings · {_vertices / 1000}k vertices made, {_gpuVertices / 1000}k kept on the GPU · {(_moving ? "moving" : "still")} · frame {_avgMs:0.0} ms ({1000 / Math.Max(_avgMs, 0.1):0} fps)"
         : "Loading…");
 
     public (string label, Action action)[] Controls => new (string, Action)[]
@@ -126,7 +126,7 @@ sealed class DrawingsScene : IShowcaseScene
         }
         renderer.Begin(viewProj);
         _batch.Draw(_all, renderer.Batch, updateWorld: true);
-        _vertices = renderer.Batch.VertexCount;
+        _vertices = renderer.Batch.VertexCount; _gpuVertices = renderer.Batch.StaticVertices;
         renderer.End();
     }
 }
