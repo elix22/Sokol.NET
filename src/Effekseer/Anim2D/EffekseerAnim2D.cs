@@ -10,7 +10,7 @@ namespace Sokol.Effects
     /// <summary>
     /// Effekseer as the particle player of Anim2D (plan M12): plays the effects of
     /// <see cref="ParticleEffectAttachment"/> slots and draws each one in its slot's place in the skeleton's draw order.
-    /// Call <see cref="Install"/> once after <see cref="EffekseerSystem.Init"/>; keep calling
+    /// Call <see cref="Install"/> once (Effekseer itself starts with the first effect); keep calling
     /// <see cref="EffekseerSystem.Update"/> each frame. A game that does not use Anim2D leaves this folder (src/Effekseer/Anim2D)
     /// out of its sources.
     /// <para>
@@ -62,7 +62,7 @@ namespace Sokol.Effects
 
         public object? Start(ParticleEffectAttachment attachment)
         {
-            if (!EffekseerSystem.IsRunning) return null;
+            if (!EffekseerSystem.EnsureRunning()) return null;
             if (!_effects.TryGetValue(attachment.Effect, out var effect))
                 _effects[attachment.Effect] = effect = EffekseerEffect.Load(attachment.Effect);
             if (effect.State == EffekseerLoadState.Failed) return null;

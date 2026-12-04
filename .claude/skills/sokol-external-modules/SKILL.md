@@ -212,6 +212,9 @@ git checkout sokol-dev && git merge master     # conflicts only in the guarded e
 
 - ⛔ No upstream code copied into Sokol.NET; all deviations in the fork on `sokol-dev`.
 - ⛔ `libs/` is committed **only by the fork's CI**; local builds are for debugging.
+- ⛔ **No network code in what games ship.** Dev-only networking (live links, remote tools) goes in a separate editor
+  library variant (`libs/<desktop>/<arch>/editor`, a CMake option OFF by default); CI checks every game library imports no
+  socket function (see `ext/effekseer/sokol/checks/nonetwork.py`).
 - ⛔ **The binding generator must generate blittable parameters** (and blittable structs): `bool` → `byte`, strings →
   `char*` / `IntPtr`, callbacks → `IntPtr`, done in `gen_<lib>.py`, checked at the end of generation. Never edit the
   C header's types to get there.

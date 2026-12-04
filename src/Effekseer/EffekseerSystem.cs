@@ -43,6 +43,28 @@ namespace Sokol.Effects
         public static Vector4 LightColor { get; private set; } = Vector4.One;
         public static Vector4 LightAmbient { get; private set; } = new(40 / 255f, 40 / 255f, 40 / 255f, 1);
 
+        /// <summary>The settings <see cref="EnsureRunning"/> starts with (set before the first effect to change them).</summary>
+        public static EffekseerSettings FirstUseSettings = EffekseerSettings.Default;
+        /// <summary>False once starting failed (no native library for this platform): effects are then left out.</summary>
+        public static bool Available { get; private set; } = true;
+
+        /// <summary>
+        /// Starts Effekseer when it is not running yet (after sg_setup), with <see cref="FirstUseSettings"/>: an app that uses
+        /// effects only sometimes loads the native library only then. Returns false when it cannot run here.
+        /// </summary>
+        public static bool EnsureRunning()
+        {
+            if (IsRunning) return true;
+            if (!Available) return false;
+            try { Init(FirstUseSettings); }
+            catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+            {
+                Available = false;
+                Sokol.SLog.Warning("Effekseer: the native library 'effekseer' is not with the app (" + e.GetType().Name + "): effects are not shown");
+            }
+            return IsRunning;
+        }
+
         public static void Init(EffekseerSettings settings)
         {
             if (IsRunning) return;
@@ -73,6 +95,7 @@ namespace Sokol.Effects
         public static void Shutdown()
         {
             if (!IsRunning) return;
+            StopLiveLink();
             EffekseerEffect.ReleaseAll();
             EffekseerStopAllEffects();
             EffekseerTerm();
@@ -86,10 +109,51 @@ namespace Sokol.Effects
             Resources.Clear();
         }
 
+        // ---- the live link with the Effekseer editor (not on the web) -----------------------------------------------------
+
+        /// <summary>The port the live link listens on, or 0 when it is off.</summary>
+        public static int LiveLinkPort { get; private set; }
+        public const int DefaultLiveLinkPort = 60000;
+
+        /// <summary>
+        /// Starts the live link: the Effekseer editor's Network panel (or the editor started with <c>--connect host:port</c>)
+        /// sends the effect it edits on every change, and an effect loaded under the same name (its file name without
+        /// extension) is replaced in place. Effects loaded before the link started are not linked: start it first.
+        /// Only with the EDITOR library (ext/effekseer libs/&lt;desktop&gt;/&lt;arch&gt;/editor, the GameEditor's): the library
+        /// games ship has no network code, and this returns false there.
+        /// </summary>
+        public static bool StartLiveLink(int port = DefaultLiveLinkPort)
+        {
+#if WEB
+            return false;
+#else
+            if (!EnsureRunning()) return false;
+            if (LiveLinkPort == port) return true;
+            StopLiveLink();
+            if (StartNetwork(port) == 0) return false;   // the port is taken, or the game library (no network code)
+            LiveLinkPort = port;
+            return true;
+#endif
+        }
+
+        public static void StopLiveLink()
+        {
+            if (LiveLinkPort == 0) return;
+            StopNetwork();
+            LiveLinkPort = 0;
+        }
+
+        /// <summary>
+        /// Folders the loaders read a file from when no effect fetched it (desktop): a live edit can use a texture the effect
+        /// did not use before. <see cref="EffekseerEffect"/> adds the folder of each effect loaded from a full path.
+        /// </summary>
+        public static readonly List<string> ResourceFolders = new();
+
         /// <summary>Steps every playing effect by <paramref name="seconds"/> (Effekseer counts 60 frames a second).</summary>
         public static void Update(float seconds)
         {
             if (!IsRunning) return;
+            if (LiveLinkPort != 0) UpdateNetwork();
             float frames = Math.Clamp(seconds, 0, 0.25f) * 60f;
             EffekseerUpdate(frames);
             EffekseerUpdateTime(frames);
@@ -113,6 +177,12 @@ namespace Sokol.Effects
         public static int FreeInstances => IsRunning ? EffekseerGetRestInstancesCount() : 0;
 
         // ---- resources ------------------------------------------------------------------------------------------------
+
+        /// <summary>
+        /// Reads a file at once (an editor: the open project's Assets): when set, effects and their files are read through it
+        /// instead of fetched (SFilesystem). Null when there is no such file.
+        /// </summary>
+        public static Func<string, byte[]?>? FileReader;
 
         /// <summary>
         /// The bytes the loaders hand Effekseer, by the path the effect names them with (as written in the effect, relative to
@@ -140,6 +210,15 @@ namespace Sokol.Effects
             string p = Normalize(new string(path));
             if (Discovering != null) { Discovering.Add((p, kind)); return null; }
             if (Resources.TryGetValue(p, out var data)) return data;
+#if !WEB && !__ANDROID__ && !__IOS__
+            foreach (var folder in ResourceFolders)
+            {
+                var file = System.IO.Path.Combine(folder, p);
+                if (!System.IO.File.Exists(file)) continue;
+                try { data = System.IO.File.ReadAllBytes(file); Resources[p] = data; return data; }
+                catch (System.IO.IOException) { }
+            }
+#endif
             Warn($"Effekseer: {kind.ToString().ToLowerInvariant()} '{p}' is not loaded");
             return null;
         }
