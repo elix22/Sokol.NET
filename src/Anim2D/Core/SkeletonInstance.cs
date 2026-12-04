@@ -140,7 +140,7 @@ namespace Anim2D
     }
 
     /// <summary>One slot of one character: which attachment it shows, and its colours.</summary>
-    public sealed class SkeletonSlot
+    public sealed partial class SkeletonSlot
     {
         public readonly SlotData Data;
         public readonly Bone Bone;

@@ -78,7 +78,7 @@
   <!-- Effekseer (plan M12): the runtime glue and renderer (src/Effekseer), the generated bindings and the native library
        from the ext/effekseer submodule (its CI-built libs/) -->
   <ItemGroup>
-    <Compile Include="../../src/Effekseer/**/*.cs" Exclude="../../src/Effekseer/obj/**;../../src/Effekseer/bin/**">
+    <Compile Include="../../src/Effekseer/**/*.cs" Exclude="../../src/Effekseer/obj/**;../../src/Effekseer/bin/**;../../src/Effekseer/Anim2D/**">
       <Link>Effekseer\%(RecursiveDir)%(Filename)%(Extension)</Link>
     </Compile>
     <Compile Include="../../ext/effekseer/bindings/csharp/Effekseer.cs">

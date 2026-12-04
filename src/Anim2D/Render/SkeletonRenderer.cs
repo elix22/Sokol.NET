@@ -37,6 +37,14 @@ namespace Anim2D.Render
     /// game's own picture).
     /// Must be used on the thread that owns the Sokol graphics context.
     /// </summary>
+    /// <summary>Draws a playing particle effect (the <see cref="IParticleEffectHost"/>'s object) into the open pass.</summary>
+    public interface IParticleEffectDrawer
+    {
+        /// <param name="viewProjection">World to clip space, as the skeleton's triangles use.</param>
+        /// <param name="format">The open pass's formats (pipelines must match them).</param>
+        void Draw(object effect, in System.Numerics.Matrix4x4 viewProjection, in PassFormat format);
+    }
+
     public sealed unsafe class SkeletonRenderer : IDisposable
     {
         readonly PassFormat _format;
@@ -469,6 +477,12 @@ namespace Anim2D.Render
             return true;
         }
 
+        /// <summary>
+        /// Draws the particle effects of <see cref="ParticleEffectAttachment"/> slots in their places (plan M12); set by an
+        /// effects runtime (src/Effekseer: <c>EffekseerAnim2D.Install()</c>). Without one they are left out.
+        /// </summary>
+        public static IParticleEffectDrawer? ParticleDrawer { get; set; }
+
         /// <summary>Issues the draw calls of runs [from, to) into the open pass (the game's, or a canvas).</summary>
         void DrawRuns(int from, int to, bool canvas, long frame, Matrix4x4? clip = null)
         {
@@ -485,6 +499,18 @@ namespace Anim2D.Render
                 {
                     if (run.Scissor) { ApplyRunScissor(run, canvas); scissored = true; }
                     else { RestoreScissor(canvas); scissored = false; }
+                }
+                if (run.Effect != null)
+                {
+                    // a particle effect in this place (plan M12): drawn by the effects runtime, which sets its own state
+                    if (ParticleDrawer != null)
+                    {
+                        var fmt = canvas ? new PassFormat { Color = sg_pixel_format.SG_PIXELFORMAT_RGBA8, Depth = sg_pixel_format.SG_PIXELFORMAT_NONE, Samples = 1 } : _format;
+                        ParticleDrawer.Draw(run.Effect, vp, fmt);
+                        LastDrawCalls++;
+                        current = default; viewOnly = false;
+                    }
+                    continue;
                 }
                 var pip = Pipeline(run.Blend, DepthTest, canvas);
                 if (pip.id != current.id) { sg_apply_pipeline(pip); current = pip; viewOnly = false; }

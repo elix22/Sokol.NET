@@ -46,6 +46,16 @@
       </NativeFileReference>
     </ItemGroup>
 
+    <!-- Effekseer (ext/effekseer submodule): the static web library (no threads) -->
+    <PropertyGroup>
+      <EffekseerLibPath>$(SokolNetHome)/ext/effekseer/libs/emscripten/x86/release/effekseer.a</EffekseerLibPath>
+    </PropertyGroup>
+    <ItemGroup>
+      <NativeFileReference Include="$(EffekseerLibPath)">
+        <Link>libs\effekseer.a</Link>
+      </NativeFileReference>
+    </ItemGroup>
+
     <Target Name="ValidateSokolLib" BeforeTargets="Build">
       <Error Condition="!Exists('$(SokolLibPath)')" Text="sokol.a not found at $(SokolLibPath). Please build the library using ./scripts/build-web-library.sh" />
     </Target>

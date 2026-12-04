@@ -42,8 +42,10 @@ namespace Sokol.Effects
         static int s_nextRenderId;
 
         public readonly int RenderId;
+        /// <summary>Layers 29 and 30 belong to Anim2D's effects (src/Effekseer/Anim2D): drawn in their skeletons' draw order.</summary>
+        public const int ReservedLayers = (1 << 29) | (1 << 30);
         /// <summary>Which effect layers this renderer draws (bit n = layer n, see <see cref="EffekseerHandle.SetLayer"/>).</summary>
-        public int CullingMask = -1;
+        public int CullingMask = ~ReservedLayers;
         public EffekseerPassFormat Format = EffekseerPassFormat.Swapchain;
 
         Matrix4x4 _viewProj;

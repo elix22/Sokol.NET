@@ -29,6 +29,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../sokol/sokol.csproj" />
+    <!-- Anim2D/ (the particle player of 2D skeletons) only; a game without Anim2D leaves that folder out of its glob -->
+    <ProjectReference Include="../Anim2D/Anim2D.csproj" />
   </ItemGroup>
 
   <!-- All-platform shader compile (as src/Anim2D): one sokol-shdc call writes one .cs holding all five back ends; the

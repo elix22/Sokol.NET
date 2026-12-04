@@ -75,13 +75,20 @@
   </ItemGroup>
 
 
+  <PropertyGroup>
+    <EffekseerLibsPath>$(SokolNetHome)/ext/effekseer/libs/</EffekseerLibsPath>
+  </PropertyGroup>
+
   <Target Name="CopyCustomContentWindows" AfterTargets="AfterBuild" Condition="'$(IsWindows)'=='true'">
       <PropertyGroup>
         <BuildConfigLower>$(Configuration.ToLower())</BuildConfigLower>
         <libSokol>$(SokolLibsPath)windows/$(OSArch)/$(BuildConfigLower)/sokol.dll</libSokol>
+        <libEffekseer>$(EffekseerLibsPath)windows/x64/release/effekseer.dll</libEffekseer>
       </PropertyGroup>
       <Error Condition="! Exists('$(libSokol)')" Text="sokol.dll not found at $(libSokol). Please build the library using .\scripts\build-vs2022-windows.ps1" />
       <Copy SourceFiles="$(libSokol)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+      <Error Condition="! Exists('$(libEffekseer)')" Text="Effekseer library not found at $(libEffekseer). Run git submodule update --init --recursive ext/effekseer" />
+      <Copy SourceFiles="$(libEffekseer)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
       <Copy SourceFiles="@(AssetsSourceFiles)" DestinationFolder="$(OutDir)\%(RecursiveDir)" SkipUnchangedFiles="true" Retries="3" RetryDelayMilliseconds="300" />
   </Target>
 
@@ -89,9 +96,12 @@
       <PropertyGroup>
         <BuildConfigLower>$(Configuration.ToLower())</BuildConfigLower>
         <libSokol>$(SokolLibsPath)windows/$(OSArch)/$(BuildConfigLower)/sokol.dll</libSokol>
+        <libEffekseer>$(EffekseerLibsPath)windows/x64/release/effekseer.dll</libEffekseer>
       </PropertyGroup>
       <Error Condition="! Exists('$(libSokol)')" Text="sokol.dll not found at $(libSokol). Please build the library using .\scripts\build-vs2022-windows.ps1" />
       <Copy SourceFiles="$(libSokol)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+      <Error Condition="! Exists('$(libEffekseer)')" Text="Effekseer library not found at $(libEffekseer). Run git submodule update --init --recursive ext/effekseer" />
+      <Copy SourceFiles="$(libEffekseer)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
       <Copy SourceFiles="@(AssetsSourceFiles)" DestinationFolder="$(PublishDir)\%(RecursiveDir)" SkipUnchangedFiles="true" Retries="3" RetryDelayMilliseconds="300" />
   </Target>
 
@@ -99,9 +109,12 @@
       <PropertyGroup>
         <BuildConfigLower>$(Configuration.ToLower())</BuildConfigLower>
         <libSokol>$(SokolLibsPath)macos/$(OSArch)/$(BuildConfigLower)/libsokol.dylib</libSokol>
+        <libEffekseer>$(EffekseerLibsPath)macos/$(OSArch)/release/libeffekseer.dylib</libEffekseer>
       </PropertyGroup>
       <Error Condition="! Exists('$(libSokol)')" Text="libSokol.dylib not found at $(libSokol). Please build the library using ./scripts/build-xcode-macos.sh" /> 
       <Copy SourceFiles="$(libSokol)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+      <Error Condition="! Exists('$(libEffekseer)')" Text="Effekseer library not found at $(libEffekseer). Run git submodule update --init --recursive ext/effekseer" />
+      <Copy SourceFiles="$(libEffekseer)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
        <Copy SourceFiles="@(AssetsSourceFiles)" DestinationFolder="$(OutDir)\%(RecursiveDir)" SkipUnchangedFiles="true" Retries="3" RetryDelayMilliseconds="300" />
   </Target>
 
@@ -109,9 +122,12 @@
       <PropertyGroup>
         <BuildConfigLower>$(Configuration.ToLower())</BuildConfigLower>
         <libSokol>$(SokolLibsPath)macos/$(OSArch)/$(BuildConfigLower)/libsokol.dylib</libSokol>
+        <libEffekseer>$(EffekseerLibsPath)macos/$(OSArch)/release/libeffekseer.dylib</libEffekseer>
       </PropertyGroup>
       <Error Condition="! Exists('$(libSokol)')" Text="libSokol.dylib not found at $(libSokol). Please build the library using ./scripts/build-xcode-macos.sh" /> 
       <Copy SourceFiles="$(libSokol)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+      <Error Condition="! Exists('$(libEffekseer)')" Text="Effekseer library not found at $(libEffekseer). Run git submodule update --init --recursive ext/effekseer" />
+      <Copy SourceFiles="$(libEffekseer)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
       <Copy SourceFiles="@(AssetsSourceFiles)" DestinationFolder="$(PublishDir)\%(RecursiveDir)" SkipUnchangedFiles="true" Retries="3" RetryDelayMilliseconds="300" />
   </Target>
 
@@ -119,9 +135,12 @@
       <PropertyGroup>
         <BuildConfigLower>$(Configuration.ToLower())</BuildConfigLower>
         <libSokol>$(SokolLibsPath)linux/$(OSArch)/$(BuildConfigLower)/libsokol.so</libSokol>
+        <libEffekseer>$(EffekseerLibsPath)linux/X64/release/libeffekseer.so</libEffekseer>
       </PropertyGroup>
       <Error Condition="! Exists('$(libSokol)')" Text="libsokol.so not found at $(libSokol). Please build the library using ./scripts/build-linux-library.sh" />
       <Copy SourceFiles="$(libSokol)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+      <Error Condition="! Exists('$(libEffekseer)')" Text="Effekseer library not found at $(libEffekseer). Run git submodule update --init --recursive ext/effekseer" />
+      <Copy SourceFiles="$(libEffekseer)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
       <Copy SourceFiles="@(AssetsSourceFiles)" DestinationFolder="$(OutDir)\%(RecursiveDir)" SkipUnchangedFiles="true" Retries="3" RetryDelayMilliseconds="300" />
   </Target>
 
@@ -129,9 +148,12 @@
       <PropertyGroup>
         <BuildConfigLower>$(Configuration.ToLower())</BuildConfigLower>
         <libSokol>$(SokolLibsPath)linux/$(OSArch)/$(BuildConfigLower)/libsokol.so</libSokol>
+        <libEffekseer>$(EffekseerLibsPath)linux/X64/release/libeffekseer.so</libEffekseer>
       </PropertyGroup>
       <Error Condition="! Exists('$(libSokol)')" Text="libsokol.so not found at $(libSokol). Please build the library using ./scripts/build-linux-library.sh" />
       <Copy SourceFiles="$(libSokol)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+      <Error Condition="! Exists('$(libEffekseer)')" Text="Effekseer library not found at $(libEffekseer). Run git submodule update --init --recursive ext/effekseer" />
+      <Copy SourceFiles="$(libEffekseer)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
       <Copy SourceFiles="@(AssetsSourceFiles)" DestinationFolder="$(PublishDir)\%(RecursiveDir)" SkipUnchangedFiles="true" Retries="3" RetryDelayMilliseconds="300" />
   </Target>
 

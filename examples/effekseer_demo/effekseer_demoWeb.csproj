@@ -54,7 +54,7 @@
       <NativeFileReference Include="$(EffekseerLibPath)">
         <Link>libs\effekseer.a</Link>
       </NativeFileReference>
-      <Compile Include="../../src/Effekseer/**/*.cs" Exclude="../../src/Effekseer/obj/**;../../src/Effekseer/bin/**">
+      <Compile Include="../../src/Effekseer/**/*.cs" Exclude="../../src/Effekseer/obj/**;../../src/Effekseer/bin/**;../../src/Effekseer/Anim2D/**">
         <Link>Effekseer\%(RecursiveDir)%(Filename)%(Extension)</Link>
       </Compile>
       <Compile Include="../../ext/effekseer/bindings/csharp/Effekseer.cs">

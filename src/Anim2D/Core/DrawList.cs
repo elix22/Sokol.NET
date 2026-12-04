@@ -40,6 +40,11 @@ namespace Anim2D
         /// </summary>
         public SlotBlend Layer;
         public int LayerKey;
+        /// <summary>
+        /// A particle effect drawn in this place (plan M12): the effects host's playing effect
+        /// (<see cref="ParticleEffects.Host"/>); the run has no vertices. The renderer hands it to its effects drawer.
+        /// </summary>
+        public object? Effect;
         /// <summary>A layout's clip rectangle in world units (the renderer turns it into a scissor), when <see cref="Scissor"/>.</summary>
         public bool Scissor;
         public float ScissorX0, ScissorY0, ScissorX1, ScissorY1;
@@ -82,7 +87,7 @@ namespace Anim2D
             int last = _runs.Count - 1;
             if (last < 0) return false;
             var r = _runs[last];
-            return r.Block == null && r.Page == page && r.Blend == blend && r.LayerKey == _layerKey && r.VertexCount + vertices <= MaxVerticesPerRun
+            return r.Block == null && r.Effect == null && r.Page == page && r.Blend == blend && r.LayerKey == _layerKey && r.VertexCount + vertices <= MaxVerticesPerRun
                 && r.Scissor == _scissorOn && (!_scissorOn || (r.ScissorX0 == _sx0 && r.ScissorY0 == _sy0 && r.ScissorX1 == _sx1 && r.ScissorY1 == _sy1));
         }
         public ReadOnlySpan<DrawVertex> Vertices => _vertices.AsSpan(0, VertexCount);
@@ -182,14 +187,14 @@ namespace Anim2D
             for (int i146 = 0; i146 < s146.Length; i146++)
             {
                 var src = s146[i146];
-                if (src.Block != null)
+                if (src.Block != null || src.Effect != null)
                 {
                     var s = src; s.VertexStart = VertexCount; s.IndexStart = IndexCount;
                     _runs.Add(s);
                     continue;
                 }
                 int runIndex = _runs.Count - 1;
-                if (runIndex < 0 || _runs[runIndex].Block != null || _runs[runIndex].Page != src.Page || _runs[runIndex].Blend != src.Blend
+                if (runIndex < 0 || _runs[runIndex].Block != null || _runs[runIndex].Effect != null || _runs[runIndex].Page != src.Page || _runs[runIndex].Blend != src.Blend
                     || _runs[runIndex].LayerKey != src.LayerKey || _runs[runIndex].VertexCount + src.VertexCount > MaxVerticesPerRun
                     || _runs[runIndex].Scissor != src.Scissor || _runs[runIndex].ScissorX0 != src.ScissorX0 || _runs[runIndex].ScissorY0 != src.ScissorY0
                     || _runs[runIndex].ScissorX1 != src.ScissorX1 || _runs[runIndex].ScissorY1 != src.ScissorY1)
@@ -259,6 +264,9 @@ namespace Anim2D
             for (int i218 = 0; i218 < s218.Length; i218++)
             {
                 var slot = s218[i218];
+                if (slot.ParticleEffect != null && (slot.Attachment != slot.ParticleAttachment || !slot.Bone.Active || !skeleton.ShownBySolo(slot)))
+                    slot.StopParticles(false);
+                if (slot.ParticleStarted && slot.Attachment != slot.ParticleAttachment) { slot.ParticleStarted = false; slot.ParticleAttachment = null; }
                 if (!slot.Bone.Active || !skeleton.ShownBySolo(slot)) continue;
                 if (slot.Data.Blend >= SlotBlend.Overlay) { _layerMode = slot.Data.Blend; _layerKey = System.Threading.Interlocked.Increment(ref _layerKeys); }
                 else { _layerMode = SlotBlend.Normal; _layerKey = 0; }
@@ -374,6 +382,13 @@ namespace Anim2D
                         bx0 = MathF.Min(bx0, sx0); by0 = MathF.Min(by0, sy0); bx1 = MathF.Max(bx1, sx1); by1 = MathF.Max(by1, sy1);
                         if (Outside(sx0, sy0, sx1, sy1)) Culled++;
                         else if (tint.A > 0) AddShape(shape, slot.Bone, tint, slot, clipping);
+                        if (clipping && clipEnd != null && slot.Data == clipEnd) { clipping = false; _clipper.End(); }
+                        continue;
+                    }
+                    case ParticleEffectAttachment particles:
+                    {
+                        if (_seg.Count > 0) FlushSegment(ref bx0, ref by0, ref bx1, ref by1);
+                        AddParticles(skeleton, slot, particles);
                         if (clipping && clipEnd != null && slot.Data == clipEnd) { clipping = false; _clipper.End(); }
                         continue;
                     }

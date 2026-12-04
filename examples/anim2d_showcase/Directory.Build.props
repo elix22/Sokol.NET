@@ -44,6 +44,13 @@
       </Compile>
       <Compile Remove="../../src/Anim2D/obj/**/*.cs" />
       <Compile Remove="../../src/Anim2D/bin/**/*.cs" />
+      <!-- Effekseer (plan M12, scene 18): the runtime, its Anim2D player and the generated bindings (ext/effekseer) -->
+      <Compile Include="../../src/Effekseer/**/*.cs" Exclude="../../src/Effekseer/obj/**;../../src/Effekseer/bin/**">
+        <Link>Effekseer\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      </Compile>
+      <Compile Include="../../ext/effekseer/bindings/csharp/Effekseer.cs">
+        <Link>Effekseer\Bindings\Effekseer.cs</Link>
+      </Compile>
          <!-- Anim2D's built-in fonts (src/Anim2D/Fonts/README.md) -->
       <EmbeddedResource Include="../../src/Anim2D/Fonts/Roboto-Regular.ttf" LogicalName="Anim2D.Fonts.Roboto-Regular.ttf" />
       <EmbeddedResource Include="../../src/Anim2D/Fonts/NotoSansHebrew-Regular.ttf" LogicalName="Anim2D.Fonts.NotoSansHebrew-Regular.ttf" />
@@ -152,6 +159,12 @@
       <!-- App Icon (path relative to project root, or just filename if in Assets folder) -->
       <!-- Generates favicon.ico, apple-touch-icon.png, and manifest icons -->
       <WebIcon>logo_s_large.png</WebIcon>
+   </PropertyGroup>
+
+   <!-- Effekseer native library on the mobile targets (ext/effekseer submodule, CI-built) -->
+   <PropertyGroup>
+      <AndroidNativeLibrary_EffekseerPath>../../ext/effekseer/libs/android</AndroidNativeLibrary_EffekseerPath>
+      <IOSNativeLibrary_EffekseerPath>../../ext/effekseer/libs/ios/release</IOSNativeLibrary_EffekseerPath>
    </PropertyGroup>
 
 </Project>

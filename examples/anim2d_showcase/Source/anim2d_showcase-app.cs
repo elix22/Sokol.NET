@@ -36,6 +36,7 @@ public static unsafe class Anim2dShowcaseApp
         new(15, "Text",             "M9",  "Hebrew and Arabic paragraphs mixed with English and numbers, a wave through a title, words round a turning wheel, text set from code, shrink-to-fit and ellipsis"),
         new(16, "Layout",           "M10", "One file laid out on a phone and a tablet: a header, a carousel that goes round, tags that wrap, a grid, and a list of 1000 rows that scrolls (only the rows in sight are made)"),
         new(17, "Scripting",        "M11", "A part made in the editor and driven by C# scripts of all seven hooks: sparks round a breathing blob, chips round a ring, an energy bar on notches, a machine that flashes when charged, a springy bob; tap the core"),
+        new(18, "Effects",          "M12", "Particle effects made in the Effekseer editor on a character: a laser from the hand follows the waving arm in front of it, a burst on the hip plays behind the body"),
     };
 
     static sg_pass_action _passAction;
@@ -70,6 +71,7 @@ public static unsafe class Anim2dShowcaseApp
         [15] = () => new TextScene(),
         [16] = () => new LayoutScene(),
         [17] = () => new ScriptingScene(),
+        [18] = () => new EffectsScene(),
     };
     static readonly System.Collections.Generic.Dictionary<int, IShowcaseScene> _opened = new();
     static IShowcaseScene? _live;
@@ -95,6 +97,9 @@ public static unsafe class Anim2dShowcaseApp
         });
         stm_setup();
         SFilesystem.Initialize();
+        // scene 18: Effekseer plays the particle effects of 2D skeletons
+        Sokol.Effects.EffekseerSystem.Init(Sokol.Effects.EffekseerSettings.Default);
+        Sokol.Effects.EffekseerAnim2D.Install();
 
         _vg = nvgCreateSokol(NVG_ANTIALIAS | NVG_STENCIL_STROKES);
 
@@ -289,6 +294,7 @@ public static unsafe class Anim2dShowcaseApp
 
         TestHook.BeforeFrame();
         long b0 = GC.GetAllocatedBytesForCurrentThread();
+        Sokol.Effects.EffekseerSystem.Update(TestHook.FixedStep ?? dt);
         if (_live != null)
         {
             _live.Update(TestHook.FixedStep ?? dt);
@@ -368,6 +374,8 @@ public static unsafe class Anim2dShowcaseApp
         _renderer?.Dispose();
         Screen.Shutdown();
         if (_vg != IntPtr.Zero) nvgDeleteSokol(_vg);
+        Sokol.Effects.EffekseerAnim2D.Uninstall();
+        Sokol.Effects.EffekseerSystem.Shutdown();
         SFilesystem.Shutdown();
         sg_shutdown();
 

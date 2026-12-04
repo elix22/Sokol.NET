@@ -115,6 +115,11 @@ namespace Anim2D
                         case PointAttachment pt:
                             o.U8(5); o.Str(pt.Name, st); o.F32(pt.X); o.F32(pt.Y); o.F32(pt.Rotation);
                             break;
+                        case ParticleEffectAttachment pe:
+                            o.U8(15); o.Str(pe.Name, st); o.Str(pe.Effect, st);
+                            o.F32(pe.X); o.F32(pe.Y); o.F32(pe.Rotation); o.F32(pe.Scale); o.F32(pe.Speed);
+                            o.U8((byte)((pe.Loop ? 1 : 0) | (pe.ZForward ? 2 : 0))); o.Color(pe.Color);
+                            break;
                         case NestedSkeletonAttachment ns:
                         {
                             // Type 12 adds the machine, model and repeat step; files without them keep type 8.
@@ -575,6 +580,17 @@ namespace Anim2D
                         result = ReadText(ref r, r.Str() ?? placeholder);
                     else if (type == 5)
                         result = new PointAttachment(r.Str() ?? placeholder) { X = r.F32(), Y = r.F32(), Rotation = r.F32() };
+                    else if (type == 15)
+                    {
+                        var pe = new ParticleEffectAttachment(r.Str() ?? placeholder)
+                        {
+                            Effect = r.Str() ?? "", X = r.F32(), Y = r.F32(), Rotation = r.F32(), Scale = r.F32(), Speed = r.F32(),
+                        };
+                        int flags = r.U8();
+                        pe.Loop = (flags & 1) != 0; pe.ZForward = (flags & 2) != 0;
+                        pe.Color = r.Color();
+                        result = pe;
+                    }
                     else if (type is 9 or 10)
                     {
                         var hs = new HitShapeAttachment(r.Str() ?? placeholder);

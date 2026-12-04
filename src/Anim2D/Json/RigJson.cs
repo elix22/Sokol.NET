@@ -510,6 +510,13 @@ namespace Anim2D
                     return ReadText(e, name);
                 case "point":
                     return new PointAttachment(name) { X = Float(e, "x", 0), Y = Float(e, "y", 0), Rotation = Float(e, "rotation", 0) };
+                case "particles":
+                    return new ParticleEffectAttachment(name)
+                    {
+                        Effect = Str(e, "effect") ?? "", X = Float(e, "x", 0), Y = Float(e, "y", 0), Rotation = Float(e, "rotation", 0),
+                        Scale = Float(e, "scale", 40), Speed = Float(e, "speed", 1), Loop = Bool(e, "loop", true), Color = Color(e, "color", Rgba.White),
+                        ZForward = Bool(e, "zForward", true),
+                    };
                 case "nested":
                     return new NestedSkeletonAttachment(name)
                     {
@@ -1107,6 +1114,15 @@ namespace Anim2D
                 case PointAttachment pt:
                     w.WriteString("type", "point");
                     Num(w, "x", pt.X, 0); Num(w, "y", pt.Y, 0); Num(w, "rotation", pt.Rotation, 0);
+                    break;
+                case ParticleEffectAttachment pe:
+                    w.WriteString("type", "particles");
+                    w.WriteString("effect", pe.Effect);
+                    Num(w, "x", pe.X, 0); Num(w, "y", pe.Y, 0); Num(w, "rotation", pe.Rotation, 0);
+                    Num(w, "scale", pe.Scale, 40); Num(w, "speed", pe.Speed, 1);
+                    if (!pe.Loop) w.WriteBoolean("loop", false);
+                    if (!pe.ZForward) w.WriteBoolean("zForward", false);
+                    if (!pe.Color.Equals(Rgba.White)) w.WriteString("color", pe.Color.ToHex());
                     break;
                 case NestedSkeletonAttachment ns:
                     w.WriteString("type", "nested");
