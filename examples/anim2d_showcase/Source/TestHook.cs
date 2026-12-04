@@ -9,7 +9,7 @@ using static Sokol.SApp;
 //   ANIM2D_STEP=<seconds>   fixed time step, so pictures are the same on every run
 //   ANIM2D_SHOT=<file>      write the app's own picture after ANIM2D_FRAMES frames (default 30); on desktop then quit
 //   ANIM2D_SOAK=<seconds>   leak soak: every scene in turn, a random control pressed twice a second, the pointer moved;
-//                           "[soak]" log lines every 10 s with managed and process memory; on desktop then quit
+//                           "[soak]" log lines every 10 s with live managed memory (after a full GC) and process memory; on desktop then quit
 // Where the switches come from:
 //   desktop  environment variables
 //   web      the page address: ?ANIM2D_SCENE=1&ANIM2D_CLICKS=...
@@ -146,9 +146,12 @@ static partial class TestHook
         }
         if (now >= _soakNextLog)
         {
-            long managed = GC.GetTotalMemory(false);
+            // A full collection first: "live" is what the app still holds, so a leak shows as a rising live line;
+            // "before" is the heap with its uncollected garbage.
+            long before = GC.GetTotalMemory(false);
+            long live = GC.GetTotalMemory(true);
             long rss = Environment.WorkingSet;
-            SoakLine($"[soak] t={t:0} s managed={managed / 1024} KB process={rss / 1024} KB gc0={GC.CollectionCount(0)}");
+            SoakLine($"[soak] t={t:0} s live={live / 1024} KB before={before / 1024} KB process={rss / 1024} KB gc0={GC.CollectionCount(0)}");
             _soakNextLog = now + 10;
         }
         if (t >= Soak && !_soakDone)
