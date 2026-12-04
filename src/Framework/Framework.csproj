@@ -314,6 +314,18 @@
     </Compile>
   </ItemGroup>
 
+  <!-- Effekseer particle effects (plan M12, src/Effekseer): the runtime, its sokol renderer, the Anim2D player and the
+       generated bindings (ext/effekseer, a fork submodule). The native library 'effekseer' loads with the first effect;
+       an app without it shows no effects (EffekseerSystem.Available). -->
+  <ItemGroup>
+    <Compile Include="../Effekseer/**/*.cs" Exclude="../Effekseer/obj/**;../Effekseer/bin/**">
+      <Link>Effekseer/%(RecursiveDir)%(Filename)%(Extension)</Link>
+    </Compile>
+    <Compile Include="../../ext/effekseer/bindings/csharp/Effekseer.cs">
+      <Link>Effekseer/Bindings/Effekseer.cs</Link>
+    </Compile>
+  </ItemGroup>
+
   <!-- Anim2D, the 2D skeletal animation runtime (src/Anim2D). It does not depend on the Framework; the Framework
        compiles it in as source so the editor and Framework games use the one copy. -->
   <ItemGroup>

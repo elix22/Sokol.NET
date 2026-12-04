@@ -72,6 +72,8 @@ namespace GameEditor.Framework.Core
         {
             // a 2D file naming a script class the game has not registered: said once, in the log (plan M11)
             Anim2D.Scripts.Warned += m => Logger.Warning(m);
+            // particle effects on 2D bones play in Effekseer, which starts with the first effect (plan M12)
+            Sokol.Effects.EffekseerAnim2D.Install();
 #if !GAME_EDITOR && ! __ANDROID__ && !__IOS__
             // The game's own components and systems ([GameComponent], [GameSystem]): by reflection only when no generated code
             // registered them (GAME_COMPONENTS_SYSTEMS_DESIGN §5: a game compiled ahead of time - phones, the published desktop
@@ -264,6 +266,7 @@ namespace GameEditor.Framework.Core
         public static void Update(float deltaTime)
         {
             SFilesystem.Update();
+            Sokol.Effects.EffekseerSystem.Update(deltaTime);   // particle effects (nothing until the first one plays)
             Diagnostics.PlayerLink.Update();   // G11.1: the editor's lines, on this thread
             SceneManager.TickLoadTimes();      // how long the scene took to load, once it has every file (G12.1)
 
@@ -554,6 +557,8 @@ namespace GameEditor.Framework.Core
         {
             SaveData.Save();
             Sound.Audio.Shutdown();
+            Sokol.Effects.EffekseerAnim2D.Uninstall();
+            Sokol.Effects.EffekseerSystem.Shutdown();
             SFilesystem.Shutdown();
             ScriptSystem.StopAll();
             Screen.Shutdown();

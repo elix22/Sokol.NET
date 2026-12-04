@@ -36,6 +36,7 @@ namespace GameEditor.Framework.Scene
             RegisterLodGroup();   // Phase H E6
             RegisterComponentExtension("AnimationPlayer", WriteAnimationPlayer, ReadAnimationPlayer, static (w, e) => w.RemoveComponent<AnimationPlayer>(e));
             RegisterComponentExtension("Text3D", WriteText3D, ReadText3D, static (w, e) => w.RemoveComponent<Text3D>(e));
+            RegisterComponentExtension("ParticleEffect", WriteParticleEffect, ReadParticleEffect, static (w, e) => w.RemoveComponent<ParticleEffect>(e));
             RegisterComponentExtension("Animator",
                 static (w, e) => w.TryGetComponent<ECS.Components.Animator>(e, out var a) ? "{\"Controller\":\"" + Esc(a.Controller ?? "") + "\"}" : null,
                 static (w, e, el, resolve) => w.AddComponent(e, new ECS.Components.Animator { Controller = el.TryGetProperty("Controller", out var c) ? c.GetString() ?? "" : "" }),
@@ -108,6 +109,27 @@ namespace GameEditor.Framework.Scene
             if (el.TryGetProperty("Max", out var max) && max.ValueKind == JsonValueKind.Number) a.MaxDistance = MathF.Max(a.MinDistance, max.GetSingle());
             if (el.TryGetProperty("Rolloff", out var roll) && Enum.TryParse(roll.GetString(), true, out AudioRolloff rolloff)) a.Rolloff = rolloff;
             world.AddComponent(e, a);
+        }
+
+        // {"File":"Effects/Laser01.efkefc","OnStart":true,"Loop":true,"Speed":1,"Scale":1,"Color":[1,1,1,1],"Vis":true}
+        private static string? WriteParticleEffect(ECSWorld world, Frent.Entity e)
+        {
+            if (!world.TryGetComponent<ParticleEffect>(e, out var p)) return null;
+            return "{\"File\":\"" + Esc(p.Effect ?? "") + "\",\"OnStart\":" + (p.PlayOnStart ? "true" : "false") + ",\"Loop\":" + (p.Loop ? "true" : "false")
+                 + ",\"Speed\":" + F(p.Speed) + ",\"Scale\":" + F(p.Scale) + ",\"Color\":" + Four(p.Color) + ",\"Vis\":" + (p.Visible ? "true" : "false") + "}";
+        }
+
+        private static void ReadParticleEffect(ECSWorld world, Frent.Entity e, JsonElement el, Func<int, Frent.Entity> resolve)
+        {
+            var p = ParticleEffect.Default;
+            p.Effect = Text(el, "File", "");
+            if (el.TryGetProperty("OnStart", out var on) && on.ValueKind is JsonValueKind.True or JsonValueKind.False) p.PlayOnStart = on.GetBoolean();
+            if (el.TryGetProperty("Loop", out var loop) && loop.ValueKind is JsonValueKind.True or JsonValueKind.False) p.Loop = loop.GetBoolean();
+            p.Speed = Number(el, "Speed", p.Speed);
+            p.Scale = Number(el, "Scale", p.Scale);
+            Four(el, "Color", ref p.Color);
+            if (el.TryGetProperty("Vis", out var vis) && vis.ValueKind is JsonValueKind.True or JsonValueKind.False) p.Visible = vis.GetBoolean();
+            world.AddComponent(e, p);
         }
 
         // {"File":"Skeletons/pip.rigb","Anim":"idle","Skin":"","Loop":true,"Speed":1,"Color":[1,1,1,1],"Layer":0,"Order":0,"Vis":true,"PPU":100,"Bill":0}

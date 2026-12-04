@@ -80,6 +80,38 @@
     </NativeFileReference>
   </ItemGroup>
 
+  <!-- Effekseer, the particle effects (plan M12: ParticleEffect, effects on 2D bones). Its sources and binding are inside
+       the engine (on the web compiled into the game with the rest of the engine's sources); the library is a file of its
+       own, the GAME build (no network code). A game without it runs and shows no effects. -->
+  <PropertyGroup>
+    <EffekseerLibs>$(MSBuildThisFileDirectory)../../../ext/effekseer/libs</EffekseerLibs>
+    <EffekseerMac Condition="'$(Box2DArch)' == 'Arm64'">arm64</EffekseerMac>
+    <EffekseerMac Condition="'$(Box2DArch)' != 'Arm64'">X64</EffekseerMac>
+    <EffekseerLib Condition="$([MSBuild]::IsOSPlatform('OSX'))">$(EffekseerLibs)/macos/$(EffekseerMac)/release/libeffekseer.dylib</EffekseerLib>
+    <EffekseerLib Condition="$([MSBuild]::IsOSPlatform('Linux'))">$(EffekseerLibs)/linux/X64/release/libeffekseer.so</EffekseerLib>
+    <EffekseerLib Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(EffekseerLibs)/windows/x64/release/effekseer.dll</EffekseerLib>
+  </PropertyGroup>
+  <Target Name="CopyEffekseer" AfterTargets="AfterBuild" Condition="'$(TargetOS)' != 'browser' and '$(EffekseerLib)' != '' and Exists('$(EffekseerLib)')">
+    <Copy SourceFiles="$(EffekseerLib)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="CopyEffekseerPublish" AfterTargets="Publish" Condition="'$(TargetOS)' != 'browser' and '$(EffekseerLib)' != '' and Exists('$(EffekseerLib)')">
+    <Copy SourceFiles="$(EffekseerLib)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <ItemGroup Condition="'$(TargetOS)' == 'browser'">
+    <Compile Include="$(MSBuildThisFileDirectory)../../Effekseer/**/*.cs"
+             Exclude="$(MSBuildThisFileDirectory)../../Effekseer/obj/**;$(MSBuildThisFileDirectory)../../Effekseer/bin/**">
+      <Link>Effekseer/%(RecursiveDir)%(Filename)%(Extension)</Link>
+    </Compile>
+    <Compile Include="$(MSBuildThisFileDirectory)../../../ext/effekseer/bindings/csharp/Effekseer.cs">
+      <Link>Effekseer/Bindings/Effekseer.cs</Link>
+    </Compile>
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetOS)' == 'browser' and Exists('$(EffekseerLibs)/emscripten/x86/release/effekseer.a')">
+    <NativeFileReference Include="$(EffekseerLibs)/emscripten/x86/release/effekseer.a">
+      <Link>libs\effekseer.a</Link>
+    </NativeFileReference>
+  </ItemGroup>
+
   <!-- The font of a game's UI: inside the engine's assembly on the desktop and on phones; on the web the engine is
        compiled into the game, so the font goes into the game's own assembly under the same name. -->
   <ItemGroup Condition="'$(TargetOS)' == 'browser'">

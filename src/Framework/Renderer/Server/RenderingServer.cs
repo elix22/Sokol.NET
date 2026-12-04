@@ -309,6 +309,7 @@ namespace GameEditor.Framework.Renderer.Server
             _tonemapPass.Render(drawn.TexView, hdr ? MathF.Pow(2f, ExposureEV) : 1f, hdr ? TonemapType(Tonemapping) : 0, bloomView, bloom, encoded: !hdr,
                                 aspect: drawn.Width / (float)Math.Max(1, drawn.Height));
             Sprites2D.SpriteRenderSystem.Draw(ECSWorld.Instance, in viewProj, true);
+            Scene.ParticleEffectSystem.Draw(ECSWorld.Instance, in viewProj, true);   // Effekseer's effects (plan M12)
             Text3DRenderer.Draw(ECSWorld.Instance, in viewProj, true);   // text is not tonemapped (G8.4)
             if (DrawScriptLines) ScriptLinesRenderer.Draw(in viewProj);
         }
@@ -1146,6 +1147,7 @@ namespace GameEditor.Framework.Renderer.Server
             if (!_hdrPass)
             {
                 Sprites2D.SpriteRenderSystem.Draw(ECSWorld.Instance, in viewProj, (basePipelineFlags & PipelineFlags.OffscreenRt) != 0);
+                Scene.ParticleEffectSystem.Draw(ECSWorld.Instance, in viewProj, (basePipelineFlags & PipelineFlags.OffscreenRt) != 0);
                 Text3DRenderer.Draw(ECSWorld.Instance, in viewProj, (basePipelineFlags & PipelineFlags.OffscreenRt) != 0);
                 if (DrawScriptLines && (basePipelineFlags & PipelineFlags.OffscreenRt) != 0) ScriptLinesRenderer.Draw(in viewProj);
             }
