@@ -69,6 +69,23 @@ namespace Anim2D
             }
         }
 
+        /// <summary>Key and gamepad listeners' codes (plan M10), in a block of their own after the fonts.</summary>
+        static void WriteListenerKeys(Out o, SkeletonData d)
+        {
+            o.U32((uint)d.StateMachines.Count);
+            foreach (var m in d.StateMachines) { o.U32((uint)m.Listeners.Count); foreach (var l in m.Listeners) o.I32(l.Key); }
+        }
+
+        static void ReadListenerKeys(ref In r, SkeletonData d)
+        {
+            if (r.Count() != d.StateMachines.Count) throw new InvalidDataException("damaged listener keys");
+            foreach (var m in d.StateMachines)
+            {
+                if (r.Count() != m.Listeners.Count) throw new InvalidDataException("damaged listener keys");
+                foreach (var l in m.Listeners) l.Key = r.I32();
+            }
+        }
+
         static void ReadListenerExtras(ref In r, SkeletonData d)
         {
             if (r.Count() != d.StateMachines.Count) throw new InvalidDataException("damaged listener extras");
@@ -147,7 +164,7 @@ namespace Anim2D
                 {
                     var l = new ListenerData { Target = r.Str() ?? "" };
                     byte k = r.U8();
-                    if (k > (byte)ListenerKind.DragEnd) throw new InvalidDataException("damaged listener");
+                    if (k > (byte)ListenerKind.ButtonUp) throw new InvalidDataException("damaged listener");
                     l.Kind = (ListenerKind)k; l.Blocks = r.U8() != 0;
                     ReadActions(ref r, l.Actions);
                     m.Listeners.Add(l);

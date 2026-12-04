@@ -49,6 +49,10 @@ namespace Anim2D
         public string Path;
         public TextureRegion? Region;
         public Sequence? Sequence;
+        /// <summary>Drawn to fill its bone's layout box (plan M10), sliced into nine bands by <see cref="Slice"/>.</summary>
+        public bool FitLayout;
+        /// <summary>The fixed bands of a sliced image, in its pixels: corners keep their size, edges and middle stretch.</summary>
+        public Edges Slice;
 
         /// <summary>Corner positions in bone space: bottom-left, bottom-right, top-right, top-left.</summary>
         public readonly float[] Offsets = new float[8];

@@ -1,0 +1,125 @@
+{
+  "format": "anim2d-rig",
+  "version": 1,
+  "minReader": 1,
+  "skeleton": {
+    "fps": 30
+  },
+  "layouts": [
+    {
+      "bone": "root",
+      "width": "fill",
+      "height": 36
+    }
+  ],
+  "bones": [
+    {
+      "name": "root"
+    }
+  ],
+  "slots": [
+    {
+      "name": "bar",
+      "bone": "root",
+      "attachment": "bar"
+    },
+    {
+      "name": "dot",
+      "bone": "root",
+      "attachment": "dot"
+    },
+    {
+      "name": "label",
+      "bone": "root",
+      "attachment": "label"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "bar": {
+          "bar": {
+            "type": "shape",
+            "kind": "rectangle",
+            "cornerRadius": 9,
+            "fitLayout": true,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "solid",
+                  "color": "ffffff",
+                  "opacity": 0.07
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "dot": {
+          "dot": {
+            "type": "shape",
+            "kind": "ellipse",
+            "x": 20,
+            "y": -18,
+            "width": 14,
+            "height": 14,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "solid",
+                  "color": "7dd3fc"
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "label": {
+          "label": {
+            "type": "text",
+            "text": "Row",
+            "x": 38,
+            "y": -6,
+            "sizing": "autoWidth",
+            "styles": [
+              {
+                "size": 16,
+                "color": "e5e7eb"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "events": [],
+  "animations": [],
+  "dataModels": [
+    {
+      "name": "row",
+      "values": [
+        {
+          "name": "index",
+          "kind": "number"
+        }
+      ],
+      "bindings": [
+        {
+          "value": "index",
+          "target": "slotText",
+          "name": "label",
+          "converters": [
+            {
+              "kind": "toText"
+            },
+            {
+              "kind": "template",
+              "text": "Row {0} of 1000"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

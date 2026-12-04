@@ -166,6 +166,8 @@ namespace Anim2D
         /// <summary>Star: the inner radius as a fraction of the outer.</summary>
         public float InnerRadius = 0.5f;
         public readonly List<ShapeContour> Contours = new();
+        /// <summary>Fills its bone's layout box (plan M10): its middle and size follow the box (a rectangle's corners stay).</summary>
+        public bool FitLayout;
         public readonly List<ShapeFill> Fills = new();
         public readonly List<ShapeStroke> Strokes = new();
         public float Opacity = 1;

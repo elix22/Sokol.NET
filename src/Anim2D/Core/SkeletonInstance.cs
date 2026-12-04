@@ -163,6 +163,12 @@ namespace Anim2D
         /// <summary>The copies of the nested part, one per list item, when <see cref="Repeating"/>.</summary>
         public readonly List<NestedPart> Repeats = new();
         internal NestedSkeletonAttachment? RepeatFor;
+        /// <summary>
+        /// A virtual list (plan M10): the list item <see cref="Repeats"/>[0] shows, and how many items the list has. Only the
+        /// items in sight of the slot's scrolling layout box have parts; parts leaving the view are given to items coming in.
+        /// </summary>
+        public int RepeatFirst { get; internal set; }
+        public int RepeatTotal { get; internal set; }
         Attachment? _attachment;
         List<ShapeLive>? _lives;
 
@@ -327,6 +333,7 @@ namespace Anim2D
             Constraints = new Constraint[cds.Count];
             for (int i = 0; i < cds.Count; i++) Constraints[i] = cds[i].CreateInstance(this);
             UpdateActive();
+            if (data.Layouts.Count > 0) Layout = new LayoutState(this);
             SoloActive = new int[data.Solos.Count];
             DrawRuleOn = new bool[data.DrawRules.Count];
             for (int i = 0; i < DrawRuleOn.Length; i++) DrawRuleOn[i] = data.DrawRules[i].Active;
@@ -403,6 +410,7 @@ namespace Anim2D
             if (delta > 0) PendingPhysicsDelta += delta;
             Tracks.Update(delta);
             Tracks.Apply(this);
+            Layout?.Step(delta);
             ApplyDrawRules();
             AnimateNested(delta);
         }
@@ -429,8 +437,14 @@ namespace Anim2D
         /// Copies the animated pose into the final pose, computes world transforms parents first, then applies each
         /// active constraint in order, recomputing the bones it changed and their children.
         /// </summary>
+        /// <summary>The size the root layout fills (plan M10): the screen or the area the game gives the skeleton, in its units.</summary>
+        public float LayoutWidth = 360, LayoutHeight = 640;
+        /// <summary>The instance's layouts (null when the skeleton has none): boxes, scrolling, pointer and wheel.</summary>
+        public LayoutState? Layout { get; private set; }
+
         public void UpdateWorldTransform()
         {
+            Layout?.Update();
             var s371 = Bones.AsSpan();
             for (int i371 = 0; i371 < s371.Length; i371++)
             {
@@ -456,7 +470,7 @@ namespace Anim2D
                 if (slot.Repeating)
                 {
                     if (slot.Attachment != slot.RepeatFor) { slot.Repeats.Clear(); slot.RepeatFor = null; }
-                    for (int i = 0; i < slot.Repeats.Count; i++) PlaceNested(slot, slot.Repeats[i].Skeleton, i);
+                    for (int i = 0; i < slot.Repeats.Count; i++) PlaceNested(slot, slot.Repeats[i].Skeleton, slot.RepeatFirst + i);
                     continue;
                 }
                 if (SyncNested(slot) is not { } p) continue;
@@ -466,7 +480,14 @@ namespace Anim2D
 
         void PlaceNested(SkeletonSlot slot, SkeletonInstance n, int item)
         {
-            ((NestedSkeletonAttachment)slot.Attachment!).Place(slot.Bone, n, item);
+            // a list on a scrolling layout box moves with its scrolling
+            float sx = 0, sy = 0;
+            if (Layout?.Node(slot.Bone.Data.Index) is { Scroll: not ScrollAxis.None } ln)
+            {
+                float off = Layout.Scroll(slot.Bone.Data.Index).Offset;
+                if (ln.Scroll == ScrollAxis.Vertical) sy = off; else sx = -off;
+            }
+            ((NestedSkeletonAttachment)slot.Attachment!).Place(slot.Bone, n, item, sx, sy);
             n.PhysicsMode = PhysicsMode == PhysicsMode.Skip ? PhysicsMode.Skip : n.PhysicsMode;
             n.UpdateWorldTransform();
         }
@@ -497,6 +518,43 @@ namespace Anim2D
         /// (<see cref="NestedSkeletonAttachment.StepX"/>, <see cref="NestedSkeletonAttachment.StepY"/>). Copies are made
         /// or dropped only when the count changes. A list binding calls this; a game may too.
         /// </summary>
+        /// <summary>
+        /// The items of a list repeated in <paramref name="slot"/> that need parts: all of them, or for a slot on a scrolling
+        /// layout box only those in its sight (and one more each side).
+        /// </summary>
+        public (int first, int count) RepeatWindow(SkeletonSlot slot, int total)
+        {
+            if (Layout == null || slot.Attachment is not NestedSkeletonAttachment na) return (0, total);
+            int bi = slot.Bone.Data.Index;
+            var n = Layout.Node(bi);
+            if (n == null || n.Scroll == ScrollAxis.None) return (0, total);
+            bool vert = n.Scroll == ScrollAxis.Vertical;
+            float step = MathF.Abs(vert ? na.StepY : na.StepX);
+            if (step < 1e-3f) return (0, total);
+            ref var b = ref Layout.Box(bi);
+            float offset = Layout.Scroll(bi).Offset, view = vert ? b.Height : b.Width, origin = vert ? -na.Y : na.X;
+            int first = Math.Max(0, (int)MathF.Floor((offset - origin) / step) - 1);
+            int last = Math.Min(total - 1, (int)MathF.Ceiling((offset + view - origin) / step) + 1);
+            return (first, Math.Max(0, last - first + 1));
+        }
+
+        /// <summary>
+        /// Keeps parts for items [<paramref name="first"/>, first + <paramref name="count"/>) of a list of
+        /// <paramref name="total"/>: parts of items still in the window stay with them, the rest go to the new items.
+        /// </summary>
+        public void SetRepeatWindow(SkeletonSlot slot, int first, int count, int total)
+        {
+            int shift = first - slot.RepeatFirst;
+            if (slot.Repeats.Count > 0 && shift != 0 && Math.Abs(shift) < slot.Repeats.Count)
+            {
+                // the parts turned round: those that fell off one end serve the items coming in at the other
+                if (shift > 0) for (int k = 0; k < shift; k++) { var p = slot.Repeats[0]; slot.Repeats.RemoveAt(0); slot.Repeats.Add(p); }
+                else for (int k = 0; k < -shift; k++) { var p = slot.Repeats[^1]; slot.Repeats.RemoveAt(slot.Repeats.Count - 1); slot.Repeats.Insert(0, p); }
+            }
+            SetRepeatCount(slot, count);
+            slot.RepeatFirst = first; slot.RepeatTotal = total;
+        }
+
         public void SetRepeatCount(SkeletonSlot slot, int count)
         {
             if (!slot.Repeating) { slot.Repeating = true; slot.Part = null; slot.NestedFor = null; }

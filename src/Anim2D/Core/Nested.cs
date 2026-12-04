@@ -28,11 +28,11 @@ namespace Anim2D
         public NestedSkeletonAttachment(string name) : base(name) { Skeleton = name; }
 
         /// <summary>Places the nested instance at the bone, by this attachment's offset, turn and scale (copy <paramref name="item"/> of a list one step further on).</summary>
-        internal void Place(Bone bone, SkeletonInstance nested, int item = 0)
+        internal void Place(Bone bone, SkeletonInstance nested, int item = 0, float dx = 0, float dy = 0)
         {
             float r = Rotation * M.DegRad, cos = MathF.Cos(r), sin = MathF.Sin(r);
             float la = cos * ScaleX, lb = -sin * ScaleY, lc = sin * ScaleX, ld = cos * ScaleY;
-            float x = X + StepX * item, y = Y + StepY * item;
+            float x = X + StepX * item + dx, y = Y + StepY * item + dy;
             nested.X = bone.A * x + bone.B * y + bone.WorldX;
             nested.Y = bone.C * x + bone.D * y + bone.WorldY;
             nested.ScaleX = 1; nested.ScaleY = 1;

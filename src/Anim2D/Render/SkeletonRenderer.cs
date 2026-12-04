@@ -66,6 +66,17 @@ namespace Anim2D.Render
         /// <summary>When true, skeletons are depth-tested against what is already drawn (depth is not written).</summary>
         public bool DepthTest;
 
+        /// <summary>
+        /// Where the viewport the batch is drawn into starts in the framebuffer (pixels, top left): for layout clipping
+        /// (scissor rectangles). 0, 0 for a full-window viewport.
+        /// </summary>
+        public int ViewportX, ViewportY;
+        /// <summary>
+        /// The scissor the game has in force (pixels, top left; width 0: the viewport): layout clips are cut to it, and it is
+        /// put back after a clipped run.
+        /// </summary>
+        public int ScissorX, ScissorY, ScissorW, ScissorH;
+
         /// <summary>Draw calls made by the last <see cref="End"/>.</summary>
         public int LastDrawCalls { get; private set; }
 
@@ -464,10 +475,17 @@ namespace Anim2D.Render
             var vp = clip is { } c ? _viewProj * c : _viewProj;
             sg_pipeline current = default;
             bool viewOnly = false;      // the uniforms hold the plain view (not a block's transform with it)
+            bool scissored = false;
             var runs = _list.RunSpan;
             for (int ri = from; ri < to; ri++)
             {
                 ref readonly var run = ref runs[ri];
+                // a layout's clip: its rectangle as a scissor (a small target's clip already holds the round's boxes)
+                if (clip == null && (run.Scissor || scissored))
+                {
+                    if (run.Scissor) { ApplyRunScissor(run, canvas); scissored = true; }
+                    else { RestoreScissor(canvas); scissored = false; }
+                }
                 var pip = Pipeline(run.Blend, DepthTest, canvas);
                 if (pip.id != current.id) { sg_apply_pipeline(pip); current = pip; viewOnly = false; }
                 if (run.Block is { } block)
@@ -506,6 +524,37 @@ namespace Anim2D.Render
                 sg_draw((uint)run.IndexStart, (uint)run.IndexCount, 1);
                 LastDrawCalls++;
             }
+            if (scissored) RestoreScissor(canvas);
+        }
+
+        /// <summary>A run's world clip rectangle as a scissor in pixels (cut to the game's scissor; in a canvas, its own pixels).</summary>
+        void ApplyRunScissor(in DrawRun run, bool canvas)
+        {
+            float vw = _vpW, vh = _vpH, ox = canvas ? 0 : ViewportX, oy = canvas ? 0 : ViewportY;
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+            for (int k = 0; k < 4; k++)
+            {
+                var p = Vector4.Transform(new Vector4((k & 1) == 0 ? run.ScissorX0 : run.ScissorX1, (k & 2) == 0 ? run.ScissorY0 : run.ScissorY1, 0, 1), _viewProj);
+                if (p.W <= 1e-6f) { RestoreScissor(canvas); return; }
+                float px = ox + (p.X / p.W * 0.5f + 0.5f) * vw, py = oy + (0.5f - p.Y / p.W * 0.5f) * vh;
+                x0 = MathF.Min(x0, px); x1 = MathF.Max(x1, px); y0 = MathF.Min(y0, py); y1 = MathF.Max(y1, py);
+            }
+            var (bx, by, bw, bh) = BaseScissor(canvas);
+            int ix0 = Math.Max((int)MathF.Floor(x0), bx), iy0 = Math.Max((int)MathF.Floor(y0), by);
+            int ix1 = Math.Min((int)MathF.Ceiling(x1), bx + bw), iy1 = Math.Min((int)MathF.Ceiling(y1), by + bh);
+            sg_apply_scissor_rect(ix0, iy0, Math.Max(0, ix1 - ix0), Math.Max(0, iy1 - iy0), true);
+        }
+
+        (int x, int y, int w, int h) BaseScissor(bool canvas)
+        {
+            if (canvas || ScissorW <= 0) return (canvas ? 0 : ViewportX, canvas ? 0 : ViewportY, (int)MathF.Round(_vpW), (int)MathF.Round(_vpH));
+            return (ScissorX, ScissorY, ScissorW, ScissorH);
+        }
+
+        void RestoreScissor(bool canvas)
+        {
+            var (x, y, w, h) = BaseScissor(canvas);
+            sg_apply_scissor_rect(x, y, w, h, true);
         }
 
         // ── Layers: the canvas the batch is drawn into, the copy it swaps with, and one slot's layer ──

@@ -57,8 +57,17 @@ namespace Anim2D
         const char Ellipsis = '…';
 
         /// <summary>Lays <paramref name="text"/> out with the attachment's settings; fonts from <paramref name="data"/> or <see cref="Fonts"/>.</summary>
-        public void Build(TextAttachment t, string text, SkeletonData? data)
+        public void Build(TextAttachment t, string text, SkeletonData? data) => Build(t, text, data, float.NaN, float.NaN);
+
+        /// <summary>
+        /// As <see cref="Build(TextAttachment, string, SkeletonData?)"/> with a layout box's width and height in place of the
+        /// text's own (NaN: its own). <paramref name="measuring"/>: only the lines' sizes are wanted (a hug size).
+        /// </summary>
+        public void Build(TextAttachment t, string text, SkeletonData? data, float fitWidth, float fitHeight, bool measuring = false)
         {
+            _fitW = measuring ? fitWidth : float.IsNaN(fitWidth) ? t.Width : fitWidth;
+            _fitH = float.IsNaN(fitHeight) ? t.Height : fitHeight;
+            _measuring = measuring;
             FitScale = 1;
             Make(t, text, data, 1);
             if (t.Sizing == TextSizing.Fixed && t.Overflow == TextOverflow.Fit && !Fits(t))
@@ -78,12 +87,15 @@ namespace Anim2D
             if (t.Path != null) OnPath(t);
         }
 
+        float _fitW, _fitH;
+        bool _measuring;
+
         bool Fits(TextAttachment t)
         {
             if (Lines.Count == 0) return true;
             float bottom = Lines[^1].Bottom;
-            if (-bottom > t.Height + 0.01f) return false;
-            for (int i = 0; i < Lines.Count; i++) if (Lines[i].Right - Lines[i].Left > t.Width + 0.01f) return false;
+            if (-bottom > _fitH + 0.01f) return false;
+            for (int i = 0; i < Lines.Count; i++) if (Lines[i].Right - Lines[i].Left > _fitW + 0.01f) return false;
             return true;
         }
 
@@ -97,7 +109,7 @@ namespace Anim2D
             Glyphs.Clear(); Lines.Clear(); _sources.Clear();
             Letters = Words = Missing = 0;
             // text on a path runs along it as one line (each paragraph a line further out)
-            float maxWidth = t.Sizing == TextSizing.AutoWidth || !t.Wrap || t.Path != null ? float.PositiveInfinity : t.Width;
+            float maxWidth = _measuring ? _fitW : t.Sizing == TextSizing.AutoWidth || !t.Wrap || t.Path != null ? float.PositiveInfinity : _fitW;
             float y = 0;
             int start = 0, word = 0, letter = 0;
             while (start <= text.Length)
@@ -111,17 +123,17 @@ namespace Anim2D
                 if (end == text.Length) break;
             }
             Letters = letter; Words = word;
-            if (t.Sizing == TextSizing.Fixed && t.Overflow == TextOverflow.Ellipsis) Ellipsize(t, data, scale);
+            if (t.Sizing == TextSizing.Fixed && t.Overflow == TextOverflow.Ellipsis && !_measuring) Ellipsize(t, data, scale);
             // the box, then the lines placed in it
             float widest = 0;
             for (int i = 0; i < Lines.Count; i++) widest = MathF.Max(widest, Lines[i].Right - Lines[i].Left);
             float contentH = Lines.Count > 0 ? -Lines[^1].Bottom : 0;
-            BoxWidth = t.Sizing == TextSizing.AutoWidth ? widest : t.Width;
-            BoxHeight = t.Sizing == TextSizing.Fixed ? t.Height : contentH;
-            float dy = t.Sizing != TextSizing.Fixed ? 0 : t.VAlign switch
+            BoxWidth = t.Sizing == TextSizing.AutoWidth || _measuring ? widest : _fitW;
+            BoxHeight = t.Sizing == TextSizing.Fixed && !_measuring ? _fitH : contentH;
+            float dy = t.Sizing != TextSizing.Fixed || _measuring ? 0 : t.VAlign switch
             {
-                TextVAlign.Middle => -(t.Height - contentH) / 2,
-                TextVAlign.Bottom => -(t.Height - contentH),
+                TextVAlign.Middle => -(_fitH - contentH) / 2,
+                TextVAlign.Bottom => -(_fitH - contentH),
                 _ => 0,
             };
             for (int li = 0; li < Lines.Count; li++)
@@ -277,7 +289,7 @@ namespace Anim2D
         void Ellipsize(TextAttachment t, SkeletonData? data, float scale)
         {
             int keep = 0;
-            while (keep < Lines.Count && -Lines[keep].Bottom <= t.Height + 0.01f) keep++;
+            while (keep < Lines.Count && -Lines[keep].Bottom <= _fitH + 0.01f) keep++;
             if (keep == 0) keep = 1;
             bool dropped = keep < Lines.Count;
             if (dropped)
@@ -287,7 +299,7 @@ namespace Anim2D
             }
             for (int li = 0; li < Lines.Count; li++)
             {
-                bool wide = Lines[li].Right - Lines[li].Left > t.Width + 0.01f;
+                bool wide = Lines[li].Right - Lines[li].Left > _fitW + 0.01f;
                 if (!wide && !(dropped && li == Lines.Count - 1)) continue;
                 var (shaped, toLogical, offset, a, b, rtl, top, w0, l0) = _sources[li];
                 // the line laid again with fewer letters until it and the ellipsis fit; the rest moved up into place
@@ -303,7 +315,7 @@ namespace Anim2D
                     int g0 = Glyphs.Count;
                     int word = w0, letter = l0;
                     Line(t, shaped, toLogical, offset, a, end, rtl, data, scale, top, ref word, ref letter, Ellipsis.ToString());
-                    if (Lines[^1].Right - Lines[^1].Left <= t.Width + 0.01f || end <= a) break;
+                    if (Lines[^1].Right - Lines[^1].Left <= _fitW + 0.01f || end <= a) break;
                     Glyphs.RemoveRange(g0, Glyphs.Count - g0);
                     Lines.RemoveAt(Lines.Count - 1);
                 }

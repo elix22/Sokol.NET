@@ -45,6 +45,14 @@ namespace Anim2D
         /// </summary>
         public readonly Dictionary<string, string> FontFiles = new(StringComparer.Ordinal);
         public readonly Dictionary<string, Font> Fonts = new(StringComparer.Ordinal);
+        /// <summary>Bones laid out as boxes (plan M10): rows, columns, grids, stacks, scrolling.</summary>
+        public readonly List<LayoutData> Layouts = new();
+
+        public LayoutData? FindLayout(BoneData bone)
+        {
+            for (int i = 0; i < Layouts.Count; i++) if (Layouts[i].Bone == bone) return Layouts[i];
+            return null;
+        }
         /// <summary>The size physics forces are measured in, so a character loaded bigger or smaller moves the same.</summary>
         public float ReferenceScale = 100f;
         /// <summary>Other skeletons shown inside slots (<see cref="NestedSkeletonAttachment"/>), by name. Filled by the game.</summary>

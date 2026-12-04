@@ -78,6 +78,15 @@ namespace Anim2D
         public readonly TextAttachment Source;
         /// <summary>The text shown (the attachment's until something sets it).</summary>
         public string Text;
+        /// <summary>A layout box's size the text is wrapped to (NaN: its own), set by the layout each frame.</summary>
+        public float FitWidth = float.NaN, FitHeight = float.NaN;
+        /// <summary>Where a fitted text's box starts in its bone's space (inside the layout box's padding).</summary>
+        public float FitX, FitY;
+        float _builtFitW = float.NaN, _builtFitH = float.NaN;
+        // hug sizes measured at a few widths (a layout asks at more than one while it works out a row)
+        readonly (float width, int built, string? text, float w, float h)[] _measured = new (float, int, string?, float, float)[4];
+        int _measureNext;
+        readonly TextLayout _measure = new();
         public readonly TextLayout Layout = new();
         /// <summary>The keyed numbers (<see cref="TextChannels"/>): reset to the attachment's each frame before keys apply.</summary>
         public float[] Values;
@@ -126,11 +135,12 @@ namespace Anim2D
         /// <summary>Makes the layout again when the text, the attachment or the atlas changed.</summary>
         public void Refresh(SkeletonData? data)
         {
-            if (_built == Source.Version && ReferenceEquals(_builtText, Text) && _builtData == data && _builtAtlas == AtlasEpoch) return;
-            _built = Source.Version; _builtText = Text; _builtData = data; _builtAtlas = AtlasEpoch;
+            if (_built == Source.Version && ReferenceEquals(_builtText, Text) && _builtData == data && _builtAtlas == AtlasEpoch
+                && SameFit(_builtFitW, FitWidth) && SameFit(_builtFitH, FitHeight)) return;
+            _built = Source.Version; _builtText = Text; _builtData = data; _builtAtlas = AtlasEpoch; _builtFitW = FitWidth; _builtFitH = FitHeight;
             // the modifiers were changed (an editor): their numbers made again (keys apply again next frame)
             if (Values.Length != TextChannels.Total(Source)) ResetValues();
-            Layout.Build(Source, Text, data);
+            Layout.Build(Source, Text, data, FitWidth, FitHeight);
             var g = Layout.Glyphs;
             if (Quads.Length < g.Count) Quads = new GlyphQuad[Math.Max(g.Count, Quads.Length * 2)];
             QuadCount = 0;
@@ -157,6 +167,25 @@ namespace Anim2D
             LineMid = Middles(LineMid, Layout.Lines.Count, q => q.Line);
             OutlinesBuilt = -1;
             _stamp++;
+        }
+
+        static bool SameFit(float a, float b) => a == b || (float.IsNaN(a) && float.IsNaN(b)) || MathF.Abs(a - b) < 0.01f;
+
+        /// <summary>The text's size wrapped to <paramref name="width"/> (infinity: one line per paragraph): a layout's hug size. Kept until the text or width change.</summary>
+        public (float w, float h) Measure(SkeletonData? data, float width)
+        {
+            for (int k = 0; k < _measured.Length; k++)
+            {
+                ref var m = ref _measured[k];
+                if (m.text != null && SameFit(m.width, width) && m.built == Source.Version && ReferenceEquals(m.text, Text)) return (m.w, m.h);
+            }
+            _measure.Build(Source, Text, data, width, float.NaN, measuring: true);
+            float w = 0;
+            for (int i = 0; i < _measure.Lines.Count; i++) w = MathF.Max(w, _measure.Lines[i].Right - _measure.Lines[i].Left);
+            float h = _measure.Lines.Count > 0 ? -_measure.Lines[^1].Bottom : 0;
+            _measured[_measureNext] = (width, Source.Version, Text, w, h);
+            _measureNext = (_measureNext + 1) % _measured.Length;
+            return (w, h);
         }
 
         float[] Middles(float[] into, int count, Func<GlyphQuad, int> unit)
@@ -205,8 +234,9 @@ namespace Anim2D
                     shape.Contours.Add(new ShapeContour { Closed = true, Knots = kn });
                 }
             }
-            // placed like the text: its turn and place in the bone's space
-            for (int s = 0; s < Outlines.Count; s++) { Outlines[s].X = Source.X; Outlines[s].Y = Source.Y; Outlines[s].Rotation = Source.Rotation; Outlines[s].Changed(); }
+            // placed like the text: its turn and place in the bone's space (fitted to a layout box: at its top left)
+            bool fitted = Source.FitLayout && !float.IsNaN(FitWidth);
+            for (int s = 0; s < Outlines.Count; s++) { Outlines[s].X = fitted ? FitX : Source.X; Outlines[s].Y = fitted ? FitY : Source.Y; Outlines[s].Rotation = Source.Rotation; Outlines[s].Changed(); }
             return Outlines;
         }
 

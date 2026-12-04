@@ -33,6 +33,7 @@ namespace Anim2D
                 X = Float(e, "x", 0), Y = Float(e, "y", 0), Rotation = Float(e, "rotation", 0),
                 Width = Float(e, "width", 100), Height = Float(e, "height", 100), CornerRadius = Float(e, "cornerRadius", 0),
                 Sides = Int(e, "sides", 5), InnerRadius = Float(e, "innerRadius", 0.5f), Opacity = Float(e, "opacity", 1),
+                FitLayout = Bool(e, "fitLayout", false),
             };
             if (e.TryGetProperty("contours", out var cs))
                 foreach (var c in cs.EnumerateArray())
@@ -92,6 +93,7 @@ namespace Anim2D
             Num(w, "x", s.X, 0); Num(w, "y", s.Y, 0); Num(w, "rotation", s.Rotation, 0);
             if (s.Kind != ShapeKind.Path) { Num(w, "width", s.Width, 100); Num(w, "height", s.Height, 100); }
             Num(w, "cornerRadius", s.CornerRadius, 0);
+            if (s.FitLayout) w.WriteBoolean("fitLayout", true);
             if (s.Kind is ShapeKind.Polygon or ShapeKind.Star) { w.WriteNumber("sides", s.Sides); Num(w, "innerRadius", s.InnerRadius, 0.5f); }
             Num(w, "opacity", s.Opacity, 1);
             if (s.Contours.Count > 0)

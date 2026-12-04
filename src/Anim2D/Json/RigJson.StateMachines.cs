@@ -12,7 +12,7 @@ namespace Anim2D
         static readonly string[] StateKinds = { "entry", "exit", "any", "animation", "blend1d", "blend2d", "blendDirect" };
         static readonly string[] Ops = { "==", "!=", "<", "<=", ">", ">=", "true", "false", "triggered" };
         static readonly string[] ActionKinds = { "setNumber", "setBoolean", "fire", "event", "moveBoneToPointer" };
-        static readonly string[] ListenerKinds = { "enter", "exit", "move", "down", "up", "click", "dragStart", "drag", "dragEnd" };
+        static readonly string[] ListenerKinds = { "enter", "exit", "move", "down", "up", "click", "dragStart", "drag", "dragEnd", "keyDown", "keyUp", "buttonDown", "buttonUp" };
         static readonly string[] Buttons = { "any", "left", "right", "middle" };
         static readonly string[] Eases = { "linear", "smooth", "easeIn", "easeOut" };
 
@@ -91,9 +91,9 @@ namespace Anim2D
                     var l = new ListenerData
                     {
                         Target = Str(le, "target") ?? "", Kind = Pick<ListenerKind>(ListenerKinds, Str(le, "on") ?? "click", "listener"), Blocks = Bool(le, "blocks", true),
-                        Button = Pick<PointerButton>(Buttons, Str(le, "button") ?? "any", "button"), Capture = Bool(le, "capture", false),
+                        Button = Pick<PointerButton>(Buttons, Str(le, "button") ?? "any", "button"), Capture = Bool(le, "capture", false), Key = Int(le, "key", 0),
                     };
-                    if (data.FindSlot(l.Target) == null) throw new InvalidDataException($"state machine '{m.Name}': a listener names no slot '{l.Target}'");
+                    if (!l.IsKeyOrButton && data.FindSlot(l.Target) == null) throw new InvalidDataException($"state machine '{m.Name}': a listener names no slot '{l.Target}'");
                     ReadActions(le, "actions", l.Actions);
                     m.Listeners.Add(l);
                 }
@@ -203,6 +203,7 @@ namespace Anim2D
                         if (!l.Blocks) w.WriteBoolean("blocks", false);
                         if (l.Button != PointerButton.Any) w.WriteString("button", Buttons[(int)l.Button]);
                         if (l.Capture) w.WriteBoolean("capture", true);
+                        if (l.Key != 0) w.WriteNumber("key", l.Key);
                         WriteActions(w, "actions", l.Actions);
                         w.WriteEndObject();
                     }

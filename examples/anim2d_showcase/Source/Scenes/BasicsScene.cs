@@ -25,6 +25,8 @@ interface IShowcaseScene
     /// through layers. The area as for Draw; the window in pixels.
     /// </summary>
     void Prepare(SkeletonRenderer renderer, in Matrix4x4 viewProj, float x, float y, float w, float h, float pixelsW, float pixelsH) { }
+    /// <summary>A mouse wheel over the scene area (same space; dy positive: down).</summary>
+    void Wheel(float x, float y, float dy) { }
 }
 
 /// <summary>Scene 1: bones, images, skin swaps, mixing on tracks, events, two-colour tint, blend modes.</summary>

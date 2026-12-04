@@ -40,6 +40,9 @@ namespace Anim2D
         /// </summary>
         public SlotBlend Layer;
         public int LayerKey;
+        /// <summary>A layout's clip rectangle in world units (the renderer turns it into a scissor), when <see cref="Scissor"/>.</summary>
+        public bool Scissor;
+        public float ScissorX0, ScissorY0, ScissorX1, ScissorY1;
     }
 
     /// <summary>
@@ -79,7 +82,8 @@ namespace Anim2D
             int last = _runs.Count - 1;
             if (last < 0) return false;
             var r = _runs[last];
-            return r.Block == null && r.Page == page && r.Blend == blend && r.LayerKey == _layerKey && r.VertexCount + vertices <= MaxVerticesPerRun;
+            return r.Block == null && r.Page == page && r.Blend == blend && r.LayerKey == _layerKey && r.VertexCount + vertices <= MaxVerticesPerRun
+                && r.Scissor == _scissorOn && (!_scissorOn || (r.ScissorX0 == _sx0 && r.ScissorY0 == _sy0 && r.ScissorX1 == _sx1 && r.ScissorY1 == _sy1));
         }
         public ReadOnlySpan<DrawVertex> Vertices => _vertices.AsSpan(0, VertexCount);
         public ReadOnlySpan<ushort> Indices => _indices.AsSpan(0, IndexCount);
@@ -186,9 +190,12 @@ namespace Anim2D
                 }
                 int runIndex = _runs.Count - 1;
                 if (runIndex < 0 || _runs[runIndex].Block != null || _runs[runIndex].Page != src.Page || _runs[runIndex].Blend != src.Blend
-                    || _runs[runIndex].LayerKey != src.LayerKey || _runs[runIndex].VertexCount + src.VertexCount > MaxVerticesPerRun)
+                    || _runs[runIndex].LayerKey != src.LayerKey || _runs[runIndex].VertexCount + src.VertexCount > MaxVerticesPerRun
+                    || _runs[runIndex].Scissor != src.Scissor || _runs[runIndex].ScissorX0 != src.ScissorX0 || _runs[runIndex].ScissorY0 != src.ScissorY0
+                    || _runs[runIndex].ScissorX1 != src.ScissorX1 || _runs[runIndex].ScissorY1 != src.ScissorY1)
                 {
-                    _runs.Add(new DrawRun { Page = src.Page, Blend = src.Blend, VertexStart = VertexCount, IndexStart = IndexCount, Layer = src.Layer, LayerKey = src.LayerKey });
+                    _runs.Add(new DrawRun { Page = src.Page, Blend = src.Blend, VertexStart = VertexCount, IndexStart = IndexCount, Layer = src.Layer, LayerKey = src.LayerKey,
+                        Scissor = src.Scissor, ScissorX0 = src.ScissorX0, ScissorY0 = src.ScissorY0, ScissorX1 = src.ScissorX1, ScissorY1 = src.ScissorY1 });
                     runIndex++;
                 }
                 var run = _runs[runIndex];
@@ -255,6 +262,10 @@ namespace Anim2D
                 if (!slot.Bone.Active || !skeleton.ShownBySolo(slot)) continue;
                 if (slot.Data.Blend >= SlotBlend.Overlay) { _layerMode = slot.Data.Blend; _layerKey = System.Threading.Interlocked.Increment(ref _layerKeys); }
                 else { _layerMode = SlotBlend.Normal; _layerKey = 0; }
+                bool hadScissor = _scissorOn;
+                LayoutScissor(skeleton, slot);
+                // a clipped slot never joins a static block (its clip moves with the scrolling)
+                if (_seg.Count > 0 && (_scissorOn || hadScissor)) FlushSegment(ref bx0, ref by0, ref bx1, ref by1);
                 if (_seg.Count > 0 && slot.Attachment is not (null or ShapeAttachment)) FlushSegment(ref bx0, ref by0, ref bx1, ref by1);
                 if (slot.Attachment is ClipAttachment clip)
                 {
@@ -294,6 +305,7 @@ namespace Anim2D
                         }
                         positions = quad;
                         indices = QuadIndices;
+                        if (r.FitLayout && SlicedRegion(skeleton, slot, r, region, out var sp, out var su)) { positions = sp; uvs = su; indices = SliceIndices; }
                         break;
                     }
                     case MeshAttachment m:
@@ -322,7 +334,7 @@ namespace Anim2D
                         var tint = skeleton.Color * slot.Color;
                         // untinted: gathered into a static block (culled as a whole when it is flushed); under a clip, the
                         // shape cut in its own bone space (kept while the clip keeps its place relative to the bone)
-                        if (StaticShapes && !shape.IsLive && tint.R == 1 && tint.G == 1 && tint.B == 1 && tint.A == 1 && slot.Data.Blend is not SlotBlend.Additive and <= SlotBlend.Screen
+                        if (StaticShapes && !shape.IsLive && !_scissorOn && tint.R == 1 && tint.G == 1 && tint.B == 1 && tint.A == 1 && slot.Data.Blend is not SlotBlend.Additive and <= SlotBlend.Screen
                             && (!clipping || _clipAtt is { Bones: null }))
                         {
                             var sm = shape.MeshFor(Density(slot.Bone));
@@ -381,6 +393,9 @@ namespace Anim2D
                         }
                         _nestDepth++;
                         var tint = skeleton.Color * slot.Color;
+                        // the part is clipped as its slot is (a list in a scrolling box)
+                        bool oOn = _outerOn; float o0 = _ox0, o1 = _oy0, o2 = _ox1, o3 = _oy1;
+                        _outerOn = _scissorOn; _ox0 = _sx0; _oy0 = _sy0; _ox1 = _sx1; _oy1 = _sy1;
                         if (slot.Repeating) for (int i338 = 0; i338 < slot.Repeats.Count; i338++) { var p = slot.Repeats[i338]; { AddTinted(p.Skeleton, tint); Grow(p.Skeleton); } }
                         else { AddTinted(slot.Nested!, tint); Grow(slot.Nested!); }
                         void Grow(SkeletonInstance n)
@@ -390,6 +405,8 @@ namespace Anim2D
                             bx0 = MathF.Min(bx0, nb.X); by0 = MathF.Min(by0, nb.Y); bx1 = MathF.Max(bx1, nb.Z); by1 = MathF.Max(by1, nb.W);
                         }
                         _nestDepth--;
+                        _outerOn = oOn; _ox0 = o0; _oy0 = o1; _ox1 = o2; _oy1 = o3;
+                        _scissorOn = _outerOn;
                         if (saved != null)
                         {
                             if (_clipPoly.Length < clipVerts * 2) _clipPoly = new float[saved.Length];
@@ -446,6 +463,8 @@ namespace Anim2D
             if (_seg.Count > 0) FlushSegment(ref bx0, ref by0, ref bx1, ref by1);
             _clipper.End();
             _layerMode = SlotBlend.Normal; _layerKey = 0;
+            AddScrollBars(skeleton);
+            _scissorOn = false;
             skeleton.DrawnBounds = bx0 <= bx1 ? new System.Numerics.Vector4(bx0, by0, bx1, by1) : default;
         }
 
@@ -628,7 +647,8 @@ namespace Anim2D
             int runIndex = _runs.Count - 1;
             if (!JoinsLast(GradientRamps.Page, blend, d.VCount))
             {
-                _runs.Add(new DrawRun { Page = GradientRamps.Page, Blend = blend, VertexStart = VertexCount, IndexStart = IndexCount, Layer = _layerMode, LayerKey = _layerKey });
+                _runs.Add(new DrawRun { Page = GradientRamps.Page, Blend = blend, VertexStart = VertexCount, IndexStart = IndexCount, Layer = _layerMode, LayerKey = _layerKey,
+                    Scissor = _scissorOn, ScissorX0 = _sx0, ScissorY0 = _sy0, ScissorX1 = _sx1, ScissorY1 = _sy1 });
                 runIndex++;
             }
             var run = _runs[runIndex];
@@ -764,7 +784,8 @@ namespace Anim2D
             int runIndex = _runs.Count - 1;
             if (!JoinsLast(page, blend, vcount))
             {
-                _runs.Add(new DrawRun { Page = page, Blend = blend, VertexStart = VertexCount, IndexStart = IndexCount, Layer = _layerMode, LayerKey = _layerKey });
+                _runs.Add(new DrawRun { Page = page, Blend = blend, VertexStart = VertexCount, IndexStart = IndexCount, Layer = _layerMode, LayerKey = _layerKey,
+                    Scissor = _scissorOn, ScissorX0 = _sx0, ScissorY0 = _sy0, ScissorX1 = _sx1, ScissorY1 = _sy1 });
                 runIndex++;
             }
             var run = _runs[runIndex];

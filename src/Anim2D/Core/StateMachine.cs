@@ -104,7 +104,8 @@ namespace Anim2D
         public float Min = -1, Max = 1;
     }
 
-    public enum ListenerKind : byte { Enter, Exit, Move, Down, Up, Click, DragStart, Drag, DragEnd }
+    /// <summary>Pointer kinds (on a hit shape), and keyboard and gamepad kinds (plan M10: no target; <see cref="ListenerData.Key"/>).</summary>
+    public enum ListenerKind : byte { Enter, Exit, Move, Down, Up, Click, DragStart, Drag, DragEnd, KeyDown, KeyUp, ButtonDown, ButtonUp }
 
     /// <summary>Which mouse button a listener answers (touch is Left). Enter, exit and move answer any.</summary>
     public enum PointerButton : byte { Any, Left, Right, Middle }
@@ -122,6 +123,9 @@ namespace Anim2D
         public PointerButton Button = PointerButton.Any;
         /// <summary>Capture phase: runs before the machines of nested parts hear the pointer, and a blocking one keeps it from them.</summary>
         public bool Capture;
+        /// <summary>A key or gamepad listener: the key (the game's key code, e.g. Sokol's) or the gamepad button; 0 = any.</summary>
+        public int Key;
+        public bool IsKeyOrButton => Kind >= ListenerKind.KeyDown;
         public readonly List<ActionData> Actions = new();
     }
 
@@ -439,6 +443,26 @@ namespace Anim2D
         /// says whether it touched one (and whether that one blocks).
         /// </summary>
         public PointerResult Pointer(int finger, float x, float y, PointerPhase phase) => Pointer(finger, x, y, phase, PointerButton.Left);
+
+        /// <summary>A key pressed or let go (the game's key code): key listeners for it (or for any key) run. True when one ran.</summary>
+        public bool Key(int key, bool down) => KeyOrButton(down ? ListenerKind.KeyDown : ListenerKind.KeyUp, key);
+
+        /// <summary>A gamepad button pressed or let go: button listeners for it (or for any button) run. True when one ran.</summary>
+        public bool GamepadButton(int button, bool down) => KeyOrButton(down ? ListenerKind.ButtonDown : ListenerKind.ButtonUp, button);
+
+        bool KeyOrButton(ListenerKind kind, int code)
+        {
+            bool ran = false;
+            var listeners = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(Data.Listeners);
+            for (int li = 0; li < listeners.Length; li++)
+            {
+                var l = listeners[li];
+                if (l.Kind != kind || (l.Key != 0 && l.Key != code)) continue;
+                Run(l.Actions);
+                ran = true;
+            }
+            return ran;
+        }
 
         /// <summary>As <see cref="Pointer(int, float, float, PointerPhase)"/>, for a mouse button (touch is Left).</summary>
         public PointerResult Pointer(int finger, float x, float y, PointerPhase phase, PointerButton button)

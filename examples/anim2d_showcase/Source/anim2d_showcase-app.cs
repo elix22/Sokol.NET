@@ -34,7 +34,7 @@ public static unsafe class Anim2dShowcaseApp
         new(13, "Living shapes",    "M8",  "Shapes that keys and bones change: tentacles bent by bone chains, a breathing head, a spinner, a blob that turns into a star, a lamp, marching dashes"),
         new(14, "Blend modes",      "M8",  "Thirteen glass discs drifting over a sunset, each in a blend mode drawn through a layer: overlay, darken, lighten, dodge, burn, hard and soft light, difference, exclusion, hue, saturation, colour, luminosity"),
         new(15, "Text",             "M9",  "Hebrew and Arabic paragraphs mixed with English and numbers, a wave through a title, words round a turning wheel, text set from code, shrink-to-fit and ellipsis"),
-        new(16, "Layout",           "M10", "A scrolling list and a card that fits a phone and a tablet"),
+        new(16, "Layout",           "M10", "One file laid out on a phone and a tablet: a header, a carousel that goes round, tags that wrap, a grid, and a list of 1000 rows that scrolls (only the rows in sight are made)"),
         new(17, "Scripting",        "M11", "A part driven by a C# script hook"),
     };
 
@@ -68,6 +68,7 @@ public static unsafe class Anim2dShowcaseApp
         [13] = () => new LivingScene(),
         [14] = () => new BlendScene(),
         [15] = () => new TextScene(),
+        [16] = () => new LayoutScene(),
     };
     static readonly System.Collections.Generic.Dictionary<int, IShowcaseScene> _opened = new();
     static IShowcaseScene? _live;
@@ -302,6 +303,8 @@ public static unsafe class Anim2dShowcaseApp
             // A scene draws only in its own area (a zoomed one must not cover the bar and the controls above it).
             float areaH = MathF.Max(0, winH - LiveTop);
             sg_apply_scissor_rectf(0, LiveTop * dpi, winW * dpi, areaH * dpi, true);
+            // layout clips are cut to the scene's area, and it is put back after them
+            _renderer.ScissorX = 0; _renderer.ScissorY = (int)(LiveTop * dpi); _renderer.ScissorW = (int)(winW * dpi); _renderer.ScissorH = (int)(areaH * dpi);
             _live.Draw(_renderer, vp, 0, 0, winW, areaH);
             sg_apply_scissor_rectf(0, 0, winW * dpi, winH * dpi, true);
         }
@@ -329,6 +332,12 @@ public static unsafe class Anim2dShowcaseApp
             case sapp_event_type.SAPP_EVENTTYPE_TOUCHES_ENDED when e->num_touches > 0:
                 _live.PointerUp(e->touches[0].pos_x / _dpi, _winH - e->touches[0].pos_y / _dpi);
                 return;
+            case sapp_event_type.SAPP_EVENTTYPE_MOUSE_SCROLL:
+            {
+                float wx = e->mouse_x / _dpi, wy = _winH - e->mouse_y / _dpi;
+                if (wy < _winH - LiveTop) _live.Wheel(wx, wy, -e->scroll_y);
+                return;
+            }
             case sapp_event_type.SAPP_EVENTTYPE_MOUSE_DOWN: x = e->mouse_x; y = e->mouse_y; press = true; break;
             case sapp_event_type.SAPP_EVENTTYPE_MOUSE_MOVE: x = e->mouse_x; y = e->mouse_y; press = false; break;
             case sapp_event_type.SAPP_EVENTTYPE_TOUCHES_BEGAN when e->num_touches > 0: x = e->touches[0].pos_x; y = e->touches[0].pos_y; press = true; break;

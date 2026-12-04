@@ -98,6 +98,8 @@ namespace Anim2D
         /// </summary>
         public ShapeContour? Path;
         public float PathStart;
+        /// <summary>Wrapped to its bone's layout box (plan M10): the box's width and height replace its own.</summary>
+        public bool FitLayout;
 
         /// <summary>Changed whenever the attachment's settings change (layouts made from it are made again).</summary>
         public int Version { get; private set; } = 1;

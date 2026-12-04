@@ -22,6 +22,9 @@ namespace Anim2D
             var layout = live.Layout;
             var bone = slot.Bone;
             float opacity = live.Values.Length > 0 ? live.Values[0] : text.Opacity;
+            // fitted to a layout box: at the box's top left (the bone's origin)
+            bool fitted = text.FitLayout && !float.IsNaN(live.FitWidth);
+            float textX = fitted ? live.FitX : text.X, textY = fitted ? live.FitY : text.Y;
             // the text's box in world space: culled as a whole
             float r = text.Rotation * MathF.PI / 180, cs = MathF.Cos(r), sn = MathF.Sin(r);
             float wx0 = float.MaxValue, wy0 = float.MaxValue, wx1 = float.MinValue, wy1 = float.MinValue;
@@ -30,7 +33,7 @@ namespace Anim2D
             {
                 float lx = (k & 1) == 0 ? -m : layout.BoxWidth + m, ly = (k & 2) == 0 ? m : -layout.BoxHeight - m;
                 if (text.Path != null) { lx = (k & 1) == 0 ? -10000 : 10000; ly = (k & 2) == 0 ? 10000 : -10000; }
-                float px = text.X + cs * lx - sn * ly, py = text.Y + sn * lx + cs * ly;
+                float px = textX + cs * lx - sn * ly, py = textY + sn * lx + cs * ly;
                 float wx = bone.A * px + bone.B * py + bone.WorldX, wy = bone.C * px + bone.D * py + bone.WorldY;
                 if (wx < wx0) wx0 = wx; if (wx > wx1) wx1 = wx; if (wy < wy0) wy0 = wy; if (wy > wy1) wy1 = wy;
             }
@@ -111,7 +114,7 @@ namespace Anim2D
                 // the text's place and turn in the bone's space, then the bone
                 for (int k = 0; k < 8; k += 2)
                 {
-                    float px = text.X + cs * tq[k] - sn * tq[k + 1], py = text.Y + sn * tq[k] + cs * tq[k + 1];
+                    float px = textX + cs * tq[k] - sn * tq[k + 1], py = textY + sn * tq[k] + cs * tq[k + 1];
                     tq[k] = bone.A * px + bone.B * py + bone.WorldX; tq[k + 1] = bone.C * px + bone.D * py + bone.WorldY;
                 }
                 var uv = _tqUv;

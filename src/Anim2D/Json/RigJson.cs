@@ -69,6 +69,8 @@ namespace Anim2D
                 }
             }
 
+            ReadLayouts(root, data);
+
             if (root.TryGetProperty("slots", out var slots))
             {
                 foreach (var se in slots.EnumerateArray())
@@ -461,7 +463,7 @@ namespace Anim2D
                         X = Float(e, "x", 0), Y = Float(e, "y", 0), Rotation = Float(e, "rotation", 0),
                         ScaleX = Float(e, "scaleX", 1), ScaleY = Float(e, "scaleY", 1),
                         Width = Float(e, "width", 32), Height = Float(e, "height", 32),
-                        Color = Color(e, "color", Rgba.White),
+                        Color = Color(e, "color", Rgba.White), FitLayout = Bool(e, "fitLayout", false), Slice = ReadEdges(e, "slice"),
                     };
                     r.Sequence = ReadSequence(e, r.Path, pages);
                     r.Region = pages?.Find(r.Path) ?? r.Sequence?.Regions[r.Sequence.SetupIndex];
@@ -920,6 +922,7 @@ namespace Anim2D
                 }
                 w.WriteEndObject();
                 WriteFonts(w, data);
+                WriteLayouts(w, data);
 
                 w.WriteStartArray("bones");
                 foreach (var b in data.Bones)
@@ -1052,6 +1055,7 @@ namespace Anim2D
                     Num(w, "scaleX", r.ScaleX, 1); Num(w, "scaleY", r.ScaleY, 1);
                     w.WriteNumber("width", r.Width); w.WriteNumber("height", r.Height);
                     if (!r.Color.Equals(Rgba.White)) w.WriteString("color", r.Color.ToHex());
+                    if (r.FitLayout) { w.WriteBoolean("fitLayout", true); WriteEdges(w, "slice", r.Slice); }
                     WriteSequence(w, r.Sequence);
                     break;
                 case HitShapeAttachment hs when hs.Kind != HitShapeKind.Polygon:

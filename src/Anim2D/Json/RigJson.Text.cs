@@ -48,6 +48,7 @@ namespace Anim2D
                 Direction = Pick<TextDirection>(TextDirections, Str(e, "direction") ?? "auto", "text direction"),
                 Render = Pick<TextRender>(Renders, Str(e, "render") ?? "auto", "text render"),
                 Wrap = Bool(e, "wrap", true), Opacity = Float(e, "opacity", 1), PathStart = Float(e, "pathStart", 0),
+                FitLayout = Bool(e, "fitLayout", false),
             };
             if (e.TryGetProperty("styles", out var ss))
                 foreach (var se in ss.EnumerateArray())
@@ -107,6 +108,7 @@ namespace Anim2D
             if (t.Direction != TextDirection.Auto) w.WriteString("direction", TextDirections[(int)t.Direction]);
             if (t.Render != TextRender.Auto) w.WriteString("render", Renders[(int)t.Render]);
             if (!t.Wrap) w.WriteBoolean("wrap", false);
+            if (t.FitLayout) w.WriteBoolean("fitLayout", true);
             Num(w, "opacity", t.Opacity, 1);
             w.WriteStartArray("styles");
             foreach (var s in t.Styles)

@@ -427,11 +427,12 @@ namespace Anim2D
         {
             var list = _lists[r.Value]!;
             var slot = r.Slot!;
-            r.Skeleton!.SetRepeatCount(slot, list.Count);
+            var (first, count) = r.Skeleton!.RepeatWindow(slot, list.Count);
+            r.Skeleton.SetRepeatWindow(slot, first, count, list.Count);
             for (int k = 0; k < slot.Repeats.Count; k++)
             {
                 var part = slot.Repeats[k];
-                var item = list[k];
+                var item = list[first + k];
                 if (part.Values is not { } pv) { item.ClearTriggers(); continue; }
                 if (part.MappedFrom != list.ItemModel)
                 {
@@ -442,7 +443,7 @@ namespace Anim2D
                     if (part.IndexValue >= 0 && part.Map[part.IndexValue] >= 0) part.IndexValue = -1;   // the item has its own "index"
                 }
                 for (int j = 0; j < part.Map!.Length; j++) { int from = part.Map[j]; if (from >= 0) pv.Write(j, item.Read(from)); }
-                if (part.IndexValue >= 0) pv.Write(part.IndexValue, new V { N = k });
+                if (part.IndexValue >= 0) pv.Write(part.IndexValue, new V { N = first + k });
                 item.ClearTriggers();
             }
         }
