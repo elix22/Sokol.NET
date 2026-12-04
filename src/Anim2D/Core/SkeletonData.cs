@@ -53,6 +53,14 @@ namespace Anim2D
             for (int i = 0; i < Layouts.Count; i++) if (Layouts[i].Bone == bone) return Layouts[i];
             return null;
         }
+        /// <summary>The scripts the skeleton uses (plan M11): classes the game registers, named by their uses.</summary>
+        public readonly List<ScriptData> Scripts = new();
+
+        public int FindScript(string name)
+        {
+            for (int i = 0; i < Scripts.Count; i++) if (Scripts[i].Name == name) return i;
+            return -1;
+        }
         /// <summary>The size physics forces are measured in, so a character loaded bigger or smaller moves the same.</summary>
         public float ReferenceScale = 100f;
         /// <summary>Other skeletons shown inside slots (<see cref="NestedSkeletonAttachment"/>), by name. Filled by the game.</summary>

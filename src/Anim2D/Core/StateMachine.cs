@@ -27,7 +27,8 @@ namespace Anim2D
         public string? Weight;
     }
 
-    public enum ConditionOp : byte { Equal, NotEqual, Less, LessOrEqual, Greater, GreaterOrEqual, IsTrue, IsFalse, Triggered }
+    /// <summary>Script: the condition script use named by <see cref="ConditionData.Value"/> decides (plan M11).</summary>
+    public enum ConditionOp : byte { Equal, NotEqual, Less, LessOrEqual, Greater, GreaterOrEqual, IsTrue, IsFalse, Triggered, Script }
 
     public struct ConditionData
     {
@@ -36,7 +37,8 @@ namespace Anim2D
         public float Number;
     }
 
-    public enum ActionKind : byte { SetNumber, SetBoolean, FireTrigger, Event, MoveBoneToPointer }
+    /// <summary>Script: runs the action script use named by <see cref="ActionData.Name"/> (plan M11).</summary>
+    public enum ActionKind : byte { SetNumber, SetBoolean, FireTrigger, Event, MoveBoneToPointer, Script }
 
     /// <summary>Done on entering or leaving a state, or on a transition: set a value, fire a trigger, or report an event.</summary>
     public struct ActionData
@@ -346,6 +348,11 @@ namespace Anim2D
             for (int i336 = 0; i336 < s336.Length; i336++)
             {
                 var c = s336[i336];
+                if (c.Op == ConditionOp.Script)
+                {
+                    if (Skeleton.FindScript(c.Value) is not ConditionScript cs || !cs.Test(this)) return false;
+                    continue;
+                }
                 if (!_values.TryGetValue(c.Value, out var v)) return false;
                 bool ok = c.Op switch
                 {
@@ -420,6 +427,7 @@ namespace Anim2D
                     case ActionKind.FireTrigger: Fire(a.Name); break;
                     case ActionKind.Event: (_inPointer ? _pointerEvents : Events).Add(a.Name); break;
                     case ActionKind.MoveBoneToPointer: MoveBone(a.Name); break;
+                    case ActionKind.Script: if (Skeleton.FindScript(a.Name) is ActionScript script) script.Run(this); break;
                 }
             }
         }
@@ -467,6 +475,8 @@ namespace Anim2D
         /// <summary>As <see cref="Pointer(int, float, float, PointerPhase)"/>, for a mouse button (touch is Left).</summary>
         public PointerResult Pointer(int finger, float x, float y, PointerPhase phase, PointerButton button)
         {
+            // node scripts (plan M11) hear it first: one that takes it keeps it from the listeners
+            if (Skeleton.ScriptPointer(x, y, phase)) return PointerResult.Blocked;
             bool own = Data.Listeners.Count > 0;
             string? hit = null;
             if (own)

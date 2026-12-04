@@ -143,7 +143,7 @@ namespace Anim2D
                             for (int ci = 0; ci < nc; ci++)
                             {
                                 string v = r.Str() ?? ""; byte op = r.U8();
-                                if (op > (byte)ConditionOp.Triggered) throw new InvalidDataException("damaged condition");
+                                if (op > (byte)ConditionOp.Script) throw new InvalidDataException("damaged condition");
                                 t.Conditions.Add(new ConditionData { Value = v, Op = (ConditionOp)op, Number = r.F32() });
                             }
                             ReadActions(ref r, t.Actions);
@@ -179,7 +179,7 @@ namespace Anim2D
             for (int i = 0; i < n; i++)
             {
                 byte k = r.U8();
-                if (k > (byte)ActionKind.MoveBoneToPointer) throw new InvalidDataException("damaged action");
+                if (k > (byte)ActionKind.Script) throw new InvalidDataException("damaged action");
                 into.Add(new ActionData { Kind = (ActionKind)k, Name = r.Str() ?? "", Number = r.F32(), Boolean = r.U8() != 0 });
             }
         }

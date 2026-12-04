@@ -8,9 +8,9 @@ namespace Anim2D
     public static partial class RigJson
     {
         static readonly string[] DataKinds = { "number", "boolean", "text", "color", "trigger", "choice", "image", "list" };
-        static readonly string[] Targets = { "boneX", "boneY", "boneRotation", "boneScaleX", "boneScaleY", "slotColor", "slotAlpha", "constraint", "machineNumber", "machineBoolean", "machineTrigger", "slotAttachment", "nested", "listRepeat", "listSize", "slotText" };
+        static readonly string[] Targets = { "boneX", "boneY", "boneRotation", "boneScaleX", "boneScaleY", "slotColor", "slotAlpha", "constraint", "machineNumber", "machineBoolean", "machineTrigger", "slotAttachment", "nested", "listRepeat", "listSize", "slotText", "scriptSetting" };
         static readonly string[] Directions = { "toTarget", "toSource", "once" };
-        static readonly string[] ConverterKinds = { "round", "mapRange", "smooth", "add", "multiply", "toggle", "clamp", "toText", "toNumber", "pad", "trim", "template", "listLength" };
+        static readonly string[] ConverterKinds = { "round", "mapRange", "smooth", "add", "multiply", "toggle", "clamp", "toText", "toNumber", "pad", "trim", "template", "listLength", "script" };
 
         static DataModelData ReadDataModel(JsonElement de)
         {

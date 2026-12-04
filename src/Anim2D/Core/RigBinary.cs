@@ -247,6 +247,7 @@ namespace Anim2D
             WriteFonts(o, d, st);
             WriteListenerKeys(o, d);
             WriteLayouts(o, d, st);
+            WriteScripts(o, d, st);
         }
 
         static void WriteSeq(Out o, Sequence? seq)
@@ -255,7 +256,7 @@ namespace Anim2D
             o.U8(1); o.U32((uint)seq.Regions.Length); o.I32(seq.Start); o.I32(seq.Digits); o.I32(seq.SetupIndex);
         }
 
-        enum TL : byte { Bone, Inherit, Color, Attachment, DrawOrder, Event, Deform, Sequence, Constraint, PhysicsReset, Nested, DrawOrderGroup, Solo, Shape, ShapePath, Text }
+        enum TL : byte { Bone, Inherit, Color, Attachment, DrawOrder, Event, Deform, Sequence, Constraint, PhysicsReset, Nested, DrawOrderGroup, Solo, Shape, ShapePath, Text, ScriptSetting }
 
         static void WriteTimeline(Out o, Timeline t, SkeletonData d, StringTable st, Dictionary<Attachment, (int skin, int slot, string name)> owners)
         {
@@ -288,7 +289,7 @@ namespace Anim2D
                     var (sk, sl, nm) = owners[sh.Attachment];
                     o.U32((uint)sk); o.U32((uint)sl); o.Str(nm, st);
                     o.U8((byte)sh.Property); o.U32((uint)sh.Index);
-                    WriteCurveKeys(o, sh);
+                    WriteCurveKeys(o, sh, st);
                     break;
                 }
                 case TextTimeline tt:
@@ -297,9 +298,13 @@ namespace Anim2D
                     var (sk, sl, nm) = owners[tt.Attachment];
                     o.U32((uint)sk); o.U32((uint)sl); o.Str(nm, st);
                     o.U8((byte)tt.Property); o.U32((uint)tt.Modifier);
-                    WriteCurveKeys(o, tt);
+                    WriteCurveKeys(o, tt, st);
                     break;
                 }
+                case ScriptSettingTimeline sst:
+                    o.U8((byte)TL.ScriptSetting); o.Str(sst.Script, st); o.Str(sst.Setting, st); o.U8((byte)sst.Channels);
+                    WriteCurveKeys(o, sst, st);
+                    break;
                 case ShapePathTimeline sp:
                 {
                     o.U8((byte)TL.ShapePath);
@@ -330,8 +335,8 @@ namespace Anim2D
                     for (int k = 0; k < sq.KeyCount; k++) { o.F32(sq.Times[k]); o.U8((byte)sq.Modes[k]); o.I32(sq.Indices[k]); o.F32(sq.Delays[k]); }
                     break;
                 }
-                case BoneTimeline bt: o.U8((byte)TL.Bone); o.U32((uint)bt.BoneIndex); o.U8((byte)bt.Property); WriteCurveKeys(o, bt); break;
-                case ConstraintTimeline cv: o.U8((byte)TL.Constraint); o.U32((uint)cv.ConstraintIndex); o.U8((byte)cv.Value); WriteCurveKeys(o, cv); break;
+                case BoneTimeline bt: o.U8((byte)TL.Bone); o.U32((uint)bt.BoneIndex); o.U8((byte)bt.Property); WriteCurveKeys(o, bt, st); break;
+                case ConstraintTimeline cv: o.U8((byte)TL.Constraint); o.U32((uint)cv.ConstraintIndex); o.U8((byte)cv.Value); WriteCurveKeys(o, cv, st); break;
                 case DrawOrderGroupTimeline gt:
                     o.U8((byte)TL.DrawOrderGroup); o.U32((uint)gt.Group.Length); foreach (int i in gt.Group) o.U32((uint)i);
                     o.U32((uint)gt.KeyCount);
@@ -358,7 +363,7 @@ namespace Anim2D
                     o.U8((byte)TL.PhysicsReset); o.I32(pr.ConstraintIndex); o.U32((uint)pr.KeyCount);
                     foreach (var t2 in pr.Times) o.F32(t2);
                     break;
-                case SlotColorTimeline ct: o.U8((byte)TL.Color); o.U32((uint)ct.SlotIndex); o.U8((byte)ct.Kind); WriteCurveKeys(o, ct); break;
+                case SlotColorTimeline ct: o.U8((byte)TL.Color); o.U32((uint)ct.SlotIndex); o.U8((byte)ct.Kind); WriteCurveKeys(o, ct, st); break;
                 case InheritTimeline it:
                     o.U8((byte)TL.Inherit); o.U32((uint)it.BoneIndex); o.U32((uint)it.KeyCount);
                     for (int k = 0; k < it.KeyCount; k++) { o.F32(it.Times[k]); o.U8(it.Flags[k]); }
@@ -390,7 +395,7 @@ namespace Anim2D
             }
         }
 
-        static void WriteCurveKeys(Out o, CurveTimeline t)
+        static void WriteCurveKeys(Out o, CurveTimeline t, StringTable st)
         {
             o.U32((uint)t.KeyCount);
             for (int k = 0; k < t.KeyCount; k++)
@@ -398,6 +403,7 @@ namespace Anim2D
                 o.F32(t.Times[k]);
                 for (int c = 0; c < t.Channels; c++) o.F32(t.Values[k * t.Channels + c]);
                 o.U8((byte)t.Curves[k]);
+                if (t.Curves[k] == CurveType.Script) o.Str(t.ScriptCurveName(k) ?? "", st);
                 if (t.Curves[k] == CurveType.Bezier && k < t.KeyCount - 1)
                 {
                     for (int c = 0; c < t.Channels; c++)
@@ -738,6 +744,8 @@ namespace Anim2D
             if (r.Left >= 4) ReadFonts(ref r, d);
             if (r.Left >= 4) ReadListenerKeys(ref r, d);
             if (r.Left >= 4) ReadLayouts(ref r, d);
+            if (r.Left >= 4) ReadScripts(ref r, d);
+            RigJson.ResolveScriptCurves(d);
             foreach (var a in d.Animations)
                 foreach (var t in a.Timelines)
                     if (t is SoloTimeline sol && (sol.SoloIndex < 0 || sol.SoloIndex >= d.Solos.Count)) throw new InvalidDataException("damaged solo key");
@@ -913,6 +921,16 @@ namespace Anim2D
                     ReadCurveKeys(ref r, t, n);
                     return t;
                 }
+                case TL.ScriptSetting:
+                {
+                    string use = r.Str() ?? "", setting = r.Str() ?? "";
+                    int ch = r.U8();
+                    if (ch != 1 && ch != 4) throw new InvalidDataException("damaged script key");
+                    int n = r.KeyCount();
+                    var t = new ScriptSettingTimeline(n, d, use, setting, ch);
+                    ReadCurveKeys(ref r, t, n);
+                    return t;
+                }
                 case TL.Text:
                 {
                     var att = OwnedAttachment(ref r, d);
@@ -1020,8 +1038,9 @@ namespace Anim2D
                 float time = r.F32();
                 for (int c = 0; c < t.Channels; c++) vals[c] = r.F32();
                 byte curve = r.U8();
-                if (curve > (byte)CurveType.ElasticInOut) throw new InvalidDataException("unknown curve type");
+                if (curve > (byte)CurveType.Script) throw new InvalidDataException("unknown curve type");
                 t.SetKey(k, time, vals, (CurveType)curve);
+                if (curve == (byte)CurveType.Script) t.SetScriptCurve(k, r.Str() ?? "");
                 if (curve == (byte)CurveType.Bezier && k < n - 1)
                     for (int c = 0; c < t.Channels; c++)
                         if (r.U8() != 0) pending.Add((k, c, r.F32(), r.F32(), r.F32(), r.F32()));

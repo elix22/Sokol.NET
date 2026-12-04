@@ -10,8 +10,8 @@ namespace Anim2D
     public static partial class RigJson
     {
         static readonly string[] StateKinds = { "entry", "exit", "any", "animation", "blend1d", "blend2d", "blendDirect" };
-        static readonly string[] Ops = { "==", "!=", "<", "<=", ">", ">=", "true", "false", "triggered" };
-        static readonly string[] ActionKinds = { "setNumber", "setBoolean", "fire", "event", "moveBoneToPointer" };
+        static readonly string[] Ops = { "==", "!=", "<", "<=", ">", ">=", "true", "false", "triggered", "script" };
+        static readonly string[] ActionKinds = { "setNumber", "setBoolean", "fire", "event", "moveBoneToPointer", "script" };
         static readonly string[] ListenerKinds = { "enter", "exit", "move", "down", "up", "click", "dragStart", "drag", "dragEnd", "keyDown", "keyUp", "buttonDown", "buttonUp" };
         static readonly string[] Buttons = { "any", "left", "right", "middle" };
         static readonly string[] Eases = { "linear", "smooth", "easeIn", "easeOut" };

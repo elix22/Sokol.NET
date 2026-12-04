@@ -20,6 +20,10 @@ namespace Anim2D
         readonly int[] _roots;
         // scratch for one container's items (no allocation per frame)
         float[] _main = new float[16], _cross = new float[16];
+        // layout scripts (plan M11): the script use laying out each box (-1: none), and a placer per nesting depth
+        readonly int[] _scriptOf;
+        readonly List<LayoutPlacer> _placers = new();
+        int _placerDepth;
 
         /// <summary>A scroll container's state: how far it is scrolled, how fast it moves, whether a finger holds it.</summary>
         public struct ScrollState
@@ -60,6 +64,29 @@ namespace Anim2D
             }
             _box = new LaidBox[n];
             _scroll = new ScrollState[n];
+            _scriptOf = new int[n];
+            Array.Fill(_scriptOf, -1);
+            for (int i = 0; i < d.Scripts.Count; i++)
+                if (d.Scripts[i].Kind == ScriptKind.Layout && d.FindBone(d.Scripts[i].Target) is { } sb && _node[sb.Index] != null) _scriptOf[sb.Index] = i;
+        }
+
+        LayoutScript? ScriptFor(int bone) => _scriptOf[bone] >= 0 ? _s.ScriptInstances[_scriptOf[bone]] as LayoutScript : null;
+
+        /// <summary>A child's own size in a space this big (a layout script measuring it).</summary>
+        internal (float w, float h) MeasureChild(int child, float w, float h)
+        {
+            var kn = _node[child]!;
+            return Size(child, w, h, w - kn.Margin.X, h - kn.Margin.Y);
+        }
+
+        // the placer stays taken (its depth counted) until the caller is done with it: _placerDepth-- after reading
+        LayoutPlacer RunScript(LayoutScript script, int box, int[] kids, float w, float h, bool measuring)
+        {
+            if (_placers.Count <= _placerDepth) _placers.Add(new LayoutPlacer());
+            var p = _placers[_placerDepth++];
+            p.Begin(this, box, kids, w, h, measuring);
+            script.Arrange(p);
+            return p;
         }
 
         public LayoutData? Node(int bone) => (uint)bone < (uint)_node.Length ? _node[bone] : null;
@@ -73,6 +100,7 @@ namespace Anim2D
         /// <summary>Works out every box and places the laid-out bones (before world transforms).</summary>
         public void Update()
         {
+            _placerDepth = 0;
             for (int r = 0; r < _roots.Length; r++)
             {
                 int i = _roots[r];
@@ -125,6 +153,12 @@ namespace Anim2D
             var kids = _children[i];
             float innerW = availW - n.Padding.X, innerH = availH - n.Padding.Y;
             if (kids.Length == 0) return Natural(i, innerW);
+            if (ScriptFor(i) is { } script)
+            {
+                var p = RunScript(script, i, kids, innerW, innerH, true);
+                _placerDepth--;
+                return (p.ContentWidth, p.ContentHeight);
+            }
             float main = 0, cross = 0, lineMain = 0, lineCross = 0;
             int count = 0, inLine = 0;
             bool row = n.Direction == LayoutDirection.Row;
@@ -208,7 +242,29 @@ namespace Anim2D
             if (_main.Length < kids.Length) { _main = new float[kids.Length * 2]; _cross = new float[kids.Length * 2]; }
             float contentW = 0, contentH = 0;
             bool row = n.Direction == LayoutDirection.Row;
-            switch (n.Direction)
+            var script = ScriptFor(i);
+            if (script != null)
+            {
+                // a layout script: it places each child (one it leaves alone keeps its own size at the top left)
+                var p = RunScript(script, i, kids, innerW, innerH, false);
+                for (int k = 0; k < kids.Length; k++)
+                {
+                    int ci = kids[k];
+                    ref var kb = ref _box[ci];
+                    float pw = p.Placed[k * 4 + 2], ph = p.Placed[k * 4 + 3];
+                    if (float.IsNaN(pw) || float.IsNaN(ph))
+                    {
+                        var (kw, kh) = MeasureChild(ci, innerW, innerH);
+                        if (float.IsNaN(pw)) pw = kw;
+                        if (float.IsNaN(ph)) ph = kh;
+                    }
+                    kb.Width = pw; kb.Height = ph;
+                    kb.X = innerX + p.Placed[k * 4]; kb.Y = innerY + p.Placed[k * 4 + 1];
+                }
+                contentW = p.ContentWidth; contentH = p.ContentHeight;
+                _placerDepth--;
+            }
+            else switch (n.Direction)
             {
                 case LayoutDirection.Grid:
                 {

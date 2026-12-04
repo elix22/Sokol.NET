@@ -70,6 +70,7 @@ namespace Anim2D
             }
 
             ReadLayouts(root, data);
+            ReadScripts(root, data);
 
             if (root.TryGetProperty("slots", out var slots))
             {
@@ -174,6 +175,7 @@ namespace Anim2D
                 foreach (var me in machines.EnumerateArray()) data.StateMachines.Add(ReadStateMachine(me, data));
             if (root.TryGetProperty("dataModels", out var models))
                 foreach (var de in models.EnumerateArray()) data.DataModels.Add(ReadDataModel(de));
+            ResolveScriptCurves(data);
             options?.Apply(data);
 
             return data;
@@ -747,6 +749,7 @@ namespace Anim2D
                 anim.Timelines.Add(dt);
             }
 
+            ReadScriptKeys(ae, data, anim);
             if (ae.TryGetProperty("constraints", out var cons))
             {
                 foreach (var cp in cons.EnumerateObject())
@@ -876,13 +879,17 @@ namespace Anim2D
                 vals.Clear();
                 read(ke, vals);
                 var curve = CurveType.Linear;
+                string? scriptCurve = null;
                 if (ke.TryGetProperty("curve", out var ce))
                 {
-                    if (ce.ValueKind == JsonValueKind.String) curve = Curves.TryParse(ce.GetString(), out var named) && named != CurveType.Bezier ? named : CurveType.Linear;
+                    // "script:name": a curve script's use (plan M11)
+                    if (ce.ValueKind == JsonValueKind.String && ce.GetString() is { } cs && cs.StartsWith("script:", StringComparison.Ordinal)) scriptCurve = cs.Substring(7);
+                    else if (ce.ValueKind == JsonValueKind.String) curve = Curves.TryParse(ce.GetString(), out var named) && named is not (CurveType.Bezier or CurveType.Script) ? named : CurveType.Linear;
                     else if (ce.ValueKind == JsonValueKind.Array) curve = CurveType.Bezier;
                     curves[k] = ce;
                 }
                 tl.SetKey(k, Float(ke, "time", 0), vals, curve);
+                if (scriptCurve != null) tl.SetScriptCurve(k, scriptCurve);
                 k++;
             }
             for (k = 0; k < n - 1; k++)
@@ -923,6 +930,7 @@ namespace Anim2D
                 w.WriteEndObject();
                 WriteFonts(w, data);
                 WriteLayouts(w, data);
+                WriteScripts(w, data);
 
                 w.WriteStartArray("bones");
                 foreach (var b in data.Bones)
@@ -1199,6 +1207,7 @@ namespace Anim2D
             var deforms = new List<DeformTimeline>(); var seqs = new List<SequenceTimeline>();
             var shapeTls = new List<Timeline>();
             var textTls = new List<Timeline>();
+            var scriptTls = new List<ScriptSettingTimeline>();
             foreach (var t in a.Timelines)
             {
                 switch (t)
@@ -1214,6 +1223,7 @@ namespace Anim2D
                     case TextTimeline: textTls.Add(t); break;
                     case EventTimeline e: evt = e; break;
                     case ConstraintTimeline cv: Add(conTls, cv.ConstraintIndex, t); break;
+                    case ScriptSettingTimeline sst: scriptTls.Add(sst); break;
                     case PhysicsResetTimeline pr when pr.ConstraintIndex < 0: allReset = pr; break;
                     case NestedTimeline nt: nestedTls.Add(nt); break;
                     case DrawOrderGroupTimeline gt: groupTls.Add(gt); break;
@@ -1408,6 +1418,7 @@ namespace Anim2D
                 w.WriteEndObject();
             }
             if (allReset != null) WriteResetKeys(w, "physicsReset", allReset);
+            WriteScriptKeys(w, scriptTls);
 
             if (groupTls.Count > 0)
             {
@@ -1499,6 +1510,8 @@ namespace Anim2D
                 case CurveType.Stepped: case CurveType.EaseIn: case CurveType.EaseOut: case CurveType.EaseInOut:
                 case CurveType.ElasticIn: case CurveType.ElasticOut: case CurveType.ElasticInOut:
                     w.WriteString("curve", Curves.Name(t.Curves[k])); break;
+                case CurveType.Script:
+                    w.WriteString("curve", "script:" + (t.ScriptCurveName(k) ?? "")); break;
                 case CurveType.Bezier:
                     w.WriteStartArray("curve");
                     for (int ch = 0; ch < t.Channels; ch++)

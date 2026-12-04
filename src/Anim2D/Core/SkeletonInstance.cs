@@ -195,13 +195,18 @@ namespace Anim2D
         /// </summary>
         public ShapeAttachment Shown(ShapeAttachment shape)
         {
+            var effect = Bone.Skeleton.EffectOf(this, shape);
             var live = FindLive(shape);
             if (live == null)
             {
-                if (!shape.Weighted) return shape;
+                if (!shape.Weighted && effect == null) return shape;
                 live = LiveFor(shape);
             }
-            return live.Commit(this);
+            var drawn = live.Commit(this);
+            // a path effect (plan M11) on this slot's copy: built again when it changes, every frame when it moves
+            if (drawn.Effect != effect) { drawn.Effect = effect; drawn.Changed(); }
+            else if (effect != null && effect.Animated) drawn.Changed();
+            return drawn;
         }
 
         internal void ResetLives()
@@ -260,7 +265,7 @@ namespace Anim2D
     /// <summary>
     /// One character on screen: its pose, skin and slot state, pointing at shared <see cref="SkeletonData"/>.
     /// </summary>
-    public sealed class SkeletonInstance
+    public sealed partial class SkeletonInstance
     {
         public readonly SkeletonData Data;
         public readonly Bone[] Bones;
@@ -333,6 +338,7 @@ namespace Anim2D
             Constraints = new Constraint[cds.Count];
             for (int i = 0; i < cds.Count; i++) Constraints[i] = cds[i].CreateInstance(this);
             UpdateActive();
+            MakeScripts();
             if (data.Layouts.Count > 0) Layout = new LayoutState(this);
             SoloActive = new int[data.Solos.Count];
             DrawRuleOn = new bool[data.DrawRules.Count];
@@ -410,6 +416,7 @@ namespace Anim2D
             if (delta > 0) PendingPhysicsDelta += delta;
             Tracks.Update(delta);
             Tracks.Apply(this);
+            AdvanceScripts(delta);
             Layout?.Step(delta);
             ApplyDrawRules();
             AnimateNested(delta);

@@ -1,0 +1,881 @@
+{
+  "format": "anim2d-rig",
+  "version": 1,
+  "minReader": 1,
+  "skeleton": {
+    "fps": 30
+  },
+  "layouts": [
+    {
+      "bone": "ring",
+      "width": 340,
+      "height": 340
+    },
+    {
+      "bone": "chip0",
+      "width": 84,
+      "height": 30,
+      "padding": [
+        6,
+        4,
+        6,
+        4
+      ]
+    },
+    {
+      "bone": "chip1",
+      "width": 84,
+      "height": 30,
+      "padding": [
+        6,
+        4,
+        6,
+        4
+      ]
+    },
+    {
+      "bone": "chip2",
+      "width": 84,
+      "height": 30,
+      "padding": [
+        6,
+        4,
+        6,
+        4
+      ]
+    },
+    {
+      "bone": "chip3",
+      "width": 84,
+      "height": 30,
+      "padding": [
+        6,
+        4,
+        6,
+        4
+      ]
+    },
+    {
+      "bone": "chip4",
+      "width": 84,
+      "height": 30,
+      "padding": [
+        6,
+        4,
+        6,
+        4
+      ]
+    },
+    {
+      "bone": "chip5",
+      "width": 84,
+      "height": 30,
+      "padding": [
+        6,
+        4,
+        6,
+        4
+      ]
+    },
+    {
+      "bone": "chip6",
+      "width": 84,
+      "height": 30,
+      "padding": [
+        6,
+        4,
+        6,
+        4
+      ]
+    }
+  ],
+  "scripts": [
+    {
+      "name": "wobble",
+      "class": "Showcase.Wobble",
+      "kind": "pathEffect",
+      "target": "blob",
+      "attachment": "blob",
+      "settings": [
+        {
+          "name": "depth",
+          "number": 0.1
+        },
+        {
+          "name": "speed",
+          "number": 2.5
+        }
+      ]
+    },
+    {
+      "name": "sparks",
+      "class": "Showcase.Sparks",
+      "kind": "node",
+      "target": "sparks",
+      "settings": [
+        {
+          "name": "count",
+          "number": 14
+        },
+        {
+          "name": "radius",
+          "number": 78
+        }
+      ]
+    },
+    {
+      "name": "ring",
+      "class": "Showcase.Ring",
+      "kind": "layout",
+      "target": "ring"
+    },
+    {
+      "name": "steps",
+      "class": "Showcase.Steps",
+      "kind": "converter",
+      "settings": [
+        {
+          "name": "steps",
+          "number": 4
+        }
+      ]
+    },
+    {
+      "name": "charged",
+      "class": "Showcase.Charged",
+      "kind": "condition",
+      "settings": [
+        {
+          "name": "threshold",
+          "number": 1
+        }
+      ]
+    },
+    {
+      "name": "pulse",
+      "class": "Showcase.Pulse",
+      "kind": "action"
+    },
+    {
+      "name": "springy",
+      "class": "Showcase.Springy",
+      "kind": "curve",
+      "settings": [
+        {
+          "name": "bounces",
+          "number": 3
+        }
+      ]
+    }
+  ],
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "core",
+      "parent": "root",
+      "length": 40,
+      "x": 1.3113416E-06,
+      "y": 30
+    },
+    {
+      "name": "ring",
+      "parent": "root",
+      "length": 20,
+      "x": -169.99998,
+      "y": 200
+    },
+    {
+      "name": "chip0",
+      "parent": "ring",
+      "length": 10,
+      "x": 169.99998,
+      "y": -200
+    },
+    {
+      "name": "chip1",
+      "parent": "ring",
+      "length": 10,
+      "x": 169.99998,
+      "y": -200
+    },
+    {
+      "name": "chip2",
+      "parent": "ring",
+      "length": 10,
+      "x": 169.99998,
+      "y": -200
+    },
+    {
+      "name": "chip3",
+      "parent": "ring",
+      "length": 10,
+      "x": 169.99998,
+      "y": -200
+    },
+    {
+      "name": "chip4",
+      "parent": "ring",
+      "length": 10,
+      "x": 169.99998,
+      "y": -200
+    },
+    {
+      "name": "chip5",
+      "parent": "ring",
+      "length": 10,
+      "x": 169.99998,
+      "y": -200
+    },
+    {
+      "name": "chip6",
+      "parent": "ring",
+      "length": 10,
+      "x": 169.99998,
+      "y": -200
+    },
+    {
+      "name": "bar",
+      "parent": "root",
+      "length": 20,
+      "x": -100.00001,
+      "y": -190
+    },
+    {
+      "name": "fill",
+      "parent": "bar",
+      "length": 18,
+      "x": 2
+    }
+  ],
+  "slots": [
+    {
+      "name": "blob",
+      "bone": "core",
+      "attachment": "blob"
+    },
+    {
+      "name": "sparks",
+      "bone": "core"
+    },
+    {
+      "name": "chip0-bg",
+      "bone": "chip0",
+      "attachment": "chip0-bg"
+    },
+    {
+      "name": "chip0-text",
+      "bone": "chip0",
+      "attachment": "chip0-text"
+    },
+    {
+      "name": "chip1-bg",
+      "bone": "chip1",
+      "attachment": "chip1-bg"
+    },
+    {
+      "name": "chip1-text",
+      "bone": "chip1",
+      "attachment": "chip1-text"
+    },
+    {
+      "name": "chip2-bg",
+      "bone": "chip2",
+      "attachment": "chip2-bg"
+    },
+    {
+      "name": "chip2-text",
+      "bone": "chip2",
+      "attachment": "chip2-text"
+    },
+    {
+      "name": "chip3-bg",
+      "bone": "chip3",
+      "attachment": "chip3-bg"
+    },
+    {
+      "name": "chip3-text",
+      "bone": "chip3",
+      "attachment": "chip3-text"
+    },
+    {
+      "name": "chip4-bg",
+      "bone": "chip4",
+      "attachment": "chip4-bg"
+    },
+    {
+      "name": "chip4-text",
+      "bone": "chip4",
+      "attachment": "chip4-text"
+    },
+    {
+      "name": "chip5-bg",
+      "bone": "chip5",
+      "attachment": "chip5-bg"
+    },
+    {
+      "name": "chip5-text",
+      "bone": "chip5",
+      "attachment": "chip5-text"
+    },
+    {
+      "name": "chip6-bg",
+      "bone": "chip6",
+      "attachment": "chip6-bg"
+    },
+    {
+      "name": "chip6-text",
+      "bone": "chip6",
+      "attachment": "chip6-text"
+    },
+    {
+      "name": "bar-bg",
+      "bone": "bar",
+      "attachment": "bar-bg"
+    },
+    {
+      "name": "bar-fill",
+      "bone": "fill",
+      "attachment": "bar-fill"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "blob": {
+          "blob": {
+            "type": "shape",
+            "kind": "star",
+            "width": 110,
+            "height": 110,
+            "sides": 8,
+            "innerRadius": 0.82,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "radial",
+                  "from": [
+                    0,
+                    0
+                  ],
+                  "to": [
+                    60,
+                    0
+                  ],
+                  "stops": [
+                    {
+                      "at": 0,
+                      "color": "a78bfa"
+                    },
+                    {
+                      "at": 1,
+                      "color": "4c1d95"
+                    }
+                  ]
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "chip0-bg": {
+          "chip0-bg": {
+            "type": "shape",
+            "kind": "rectangle",
+            "x": 169.99997,
+            "y": -200,
+            "cornerRadius": 15,
+            "fitLayout": true,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "solid",
+                  "color": "f59e0b",
+                  "opacity": 0.9
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "chip0-text": {
+          "chip0-text": {
+            "type": "text",
+            "text": "node",
+            "x": 169.99997,
+            "y": -200,
+            "align": "center",
+            "valign": "middle",
+            "sizing": "fixed",
+            "fitLayout": true,
+            "styles": [
+              {
+                "size": 14
+              }
+            ]
+          }
+        },
+        "chip1-bg": {
+          "chip1-bg": {
+            "type": "shape",
+            "kind": "rectangle",
+            "x": 169.99998,
+            "y": -170,
+            "cornerRadius": 15,
+            "fitLayout": true,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "solid",
+                  "color": "10b981",
+                  "opacity": 0.9
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "chip1-text": {
+          "chip1-text": {
+            "type": "text",
+            "text": "layout",
+            "x": 169.99998,
+            "y": -170,
+            "align": "center",
+            "valign": "middle",
+            "sizing": "fixed",
+            "fitLayout": true,
+            "styles": [
+              {
+                "size": 14
+              }
+            ]
+          }
+        },
+        "chip2-bg": {
+          "chip2-bg": {
+            "type": "shape",
+            "kind": "rectangle",
+            "x": 169.99998,
+            "y": -140,
+            "cornerRadius": 15,
+            "fitLayout": true,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "solid",
+                  "color": "3b82f6",
+                  "opacity": 0.9
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "chip2-text": {
+          "chip2-text": {
+            "type": "text",
+            "text": "convert",
+            "x": 169.99998,
+            "y": -140,
+            "align": "center",
+            "valign": "middle",
+            "sizing": "fixed",
+            "fitLayout": true,
+            "styles": [
+              {
+                "size": 14
+              }
+            ]
+          }
+        },
+        "chip3-bg": {
+          "chip3-bg": {
+            "type": "shape",
+            "kind": "rectangle",
+            "x": 169.99997,
+            "y": -110,
+            "cornerRadius": 15,
+            "fitLayout": true,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "solid",
+                  "color": "ec4899",
+                  "opacity": 0.9
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "chip3-text": {
+          "chip3-text": {
+            "type": "text",
+            "text": "path",
+            "x": 169.99997,
+            "y": -110,
+            "align": "center",
+            "valign": "middle",
+            "sizing": "fixed",
+            "fitLayout": true,
+            "styles": [
+              {
+                "size": 14
+              }
+            ]
+          }
+        },
+        "chip4-bg": {
+          "chip4-bg": {
+            "type": "shape",
+            "kind": "rectangle",
+            "x": 169.99997,
+            "y": -80,
+            "cornerRadius": 15,
+            "fitLayout": true,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "solid",
+                  "color": "8b5cf6",
+                  "opacity": 0.9
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "chip4-text": {
+          "chip4-text": {
+            "type": "text",
+            "text": "condition",
+            "x": 169.99997,
+            "y": -80,
+            "align": "center",
+            "valign": "middle",
+            "sizing": "fixed",
+            "fitLayout": true,
+            "styles": [
+              {
+                "size": 14
+              }
+            ]
+          }
+        },
+        "chip5-bg": {
+          "chip5-bg": {
+            "type": "shape",
+            "kind": "rectangle",
+            "x": 169.99998,
+            "y": -50,
+            "cornerRadius": 15,
+            "fitLayout": true,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "solid",
+                  "color": "ef4444",
+                  "opacity": 0.9
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "chip5-text": {
+          "chip5-text": {
+            "type": "text",
+            "text": "action",
+            "x": 169.99998,
+            "y": -50,
+            "align": "center",
+            "valign": "middle",
+            "sizing": "fixed",
+            "fitLayout": true,
+            "styles": [
+              {
+                "size": 14
+              }
+            ]
+          }
+        },
+        "chip6-bg": {
+          "chip6-bg": {
+            "type": "shape",
+            "kind": "rectangle",
+            "x": 169.99998,
+            "y": -20,
+            "cornerRadius": 15,
+            "fitLayout": true,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "solid",
+                  "color": "14b8a6",
+                  "opacity": 0.9
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "chip6-text": {
+          "chip6-text": {
+            "type": "text",
+            "text": "curve",
+            "x": 169.99998,
+            "y": -20,
+            "align": "center",
+            "valign": "middle",
+            "sizing": "fixed",
+            "fitLayout": true,
+            "styles": [
+              {
+                "size": 14
+              }
+            ]
+          }
+        },
+        "bar-bg": {
+          "bar-bg": {
+            "type": "shape",
+            "kind": "rectangle",
+            "x": 100,
+            "width": 204,
+            "height": 18,
+            "cornerRadius": 9,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "solid",
+                  "color": "ffffff",
+                  "opacity": 0.12
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "bar-fill": {
+          "bar-fill": {
+            "type": "shape",
+            "kind": "rectangle",
+            "x": 100,
+            "width": 200,
+            "height": 14,
+            "cornerRadius": 7,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "linear",
+                  "from": [
+                    0,
+                    0
+                  ],
+                  "to": [
+                    200,
+                    0
+                  ],
+                  "stops": [
+                    {
+                      "at": 0,
+                      "color": "22d3ee"
+                    },
+                    {
+                      "at": 1,
+                      "color": "f59e0b"
+                    }
+                  ]
+                }
+              }
+            ],
+            "strokes": []
+          }
+        }
+      }
+    }
+  ],
+  "events": [],
+  "animations": [
+    {
+      "name": "bob",
+      "bones": {
+        "core": {
+          "translate": [
+            {
+              "time": 0,
+              "x": 0,
+              "y": 0,
+              "curve": "script:springy"
+            },
+            {
+              "time": 0.5,
+              "x": 0,
+              "y": 18
+            },
+            {
+              "time": 1,
+              "x": 0,
+              "y": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "flash",
+      "scripts": {
+        "sparks": {
+          "colour": [
+            {
+              "time": 0,
+              "value": [
+                0.9843137,
+                0.7490196,
+                0.14117648,
+                1
+              ]
+            },
+            {
+              "time": 0.25,
+              "value": [
+                1,
+                1,
+                1,
+                1
+              ]
+            },
+            {
+              "time": 0.6,
+              "value": [
+                0.9843137,
+                0.7490196,
+                0.14117648,
+                1
+              ]
+            }
+          ]
+        },
+        "ring": {
+          "turn": [
+            {
+              "time": 0,
+              "value": 0
+            },
+            {
+              "time": 0.5,
+              "value": 51.42857
+            },
+            {
+              "time": 1,
+              "value": 0
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "stateMachines": [
+    {
+      "name": "glow",
+      "values": [
+        {
+          "name": "energy",
+          "kind": "number"
+        },
+        {
+          "name": "pulses",
+          "kind": "number"
+        }
+      ],
+      "layers": [
+        {
+          "name": "base",
+          "states": [
+            {
+              "name": "Entry",
+              "kind": "entry",
+              "transitions": [
+                {
+                  "to": "idle"
+                }
+              ]
+            },
+            {
+              "name": "Exit",
+              "kind": "exit"
+            },
+            {
+              "name": "Any",
+              "kind": "any"
+            },
+            {
+              "name": "idle",
+              "kind": "animation",
+              "animation": "bob",
+              "transitions": [
+                {
+                  "to": "charged",
+                  "duration": 0.1,
+                  "conditions": [
+                    {
+                      "value": "charged",
+                      "op": "script"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "charged",
+              "kind": "animation",
+              "animation": "flash",
+              "loop": false,
+              "onEnter": [
+                {
+                  "do": "script",
+                  "name": "pulse"
+                }
+              ],
+              "transitions": [
+                {
+                  "to": "idle",
+                  "duration": 0.2,
+                  "exitTime": 1,
+                  "exitFraction": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "dataModels": [
+    {
+      "name": "hud",
+      "values": [
+        {
+          "name": "energy",
+          "kind": "number"
+        }
+      ],
+      "bindings": [
+        {
+          "value": "energy",
+          "target": "boneScaleX",
+          "name": "fill",
+          "converters": [
+            {
+              "kind": "script",
+              "text": "steps"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

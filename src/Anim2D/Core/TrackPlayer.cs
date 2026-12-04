@@ -595,6 +595,7 @@ namespace Anim2D
                 case PropertyKind.Sequence: s.Slots[idx].SequenceIndex = -1; break;
                 case PropertyKind.Shape: ShapeTimeline.ResetSlot(s, idx); break;
                 case PropertyKind.Text: TextTimeline.ResetSlot(s, idx); break;
+                case PropertyKind.ScriptSetting: ScriptSettingTimeline.Reset(s, idx); break;
                 case PropertyKind.ShapePath:
                     if (s.Slots[idx].Attachment is ShapeAttachment sh && s.Slots[idx].FindLive(sh) is { } live) live.ResetKnots();
                     break;

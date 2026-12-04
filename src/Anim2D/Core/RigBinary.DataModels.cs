@@ -41,7 +41,7 @@ namespace Anim2D
                 {
                     var b = new BindingData { Value = r.Str() ?? "" };
                     byte t = r.U8();
-                    if (t > (byte)BindingTarget.SlotText) throw new InvalidDataException("damaged binding");
+                    if (t > (byte)BindingTarget.ScriptSetting) throw new InvalidDataException("damaged binding");
                     b.Target = (BindingTarget)t; b.Name = r.Str() ?? "";
                     byte s = r.U8();
                     if (s > (byte)ConstraintValue.Distance) throw new InvalidDataException("damaged binding");
@@ -53,7 +53,7 @@ namespace Anim2D
                     for (int c = 0; c < nc; c++)
                     {
                         byte ck = r.U8();
-                        if (ck > (byte)ConverterKind.ListLength) throw new InvalidDataException("damaged converter");
+                        if (ck > (byte)ConverterKind.Script) throw new InvalidDataException("damaged converter");
                         b.Converters.Add(new ConverterData { Kind = (ConverterKind)ck, A = r.F32(), B = r.F32(), C = r.F32(), D = r.F32() });
                     }
                     m.Bindings.Add(b);

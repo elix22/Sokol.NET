@@ -70,10 +70,17 @@ namespace GameEditor.Framework.Core
 
         static void RegisterAvailableGameBehaviours()
         {
+            // a 2D file naming a script class the game has not registered: said once, in the log (plan M11)
+            Anim2D.Scripts.Warned += m => Logger.Warning(m);
 #if !GAME_EDITOR && ! __ANDROID__ && !__IOS__
             // The game's own components and systems ([GameComponent], [GameSystem]): by reflection only when no generated code
             // registered them (GAME_COMPONENTS_SYSTEMS_DESIGN §5: a game compiled ahead of time - phones, the published desktop
             // app, the web - has it).
+            // Anim2D script classes (plan M11): any the generated registry did not register (a stale one) by reflection
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+                if (!assembly.IsDynamic && assembly.GetName().Name is { } sn && !sn.StartsWith("System", StringComparison.Ordinal)
+                    && !sn.StartsWith("Microsoft", StringComparison.Ordinal) && sn != "GameEditor.Framework")
+                    Anim2DScriptsReflection.Register(assembly);
             if (!GameComponents.Generated)
                 foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
                     if (!assembly.IsDynamic && assembly.GetName().Name is { } an && !an.StartsWith("System", StringComparison.Ordinal)

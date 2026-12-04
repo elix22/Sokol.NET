@@ -57,6 +57,8 @@ namespace Anim2D
         ListSize,
         /// <summary>The slot's text shows the value (a text value, or a number made text by a converter).</summary>
         SlotText,
+        /// <summary>A setting of the script use <see cref="BindingData.Name"/> (plan M11): <see cref="BindingData.Inner"/> names it.</summary>
+        ScriptSetting,
     }
 
     public enum BindingDirection : byte
@@ -69,13 +71,13 @@ namespace Anim2D
         Once,
     }
 
-    public enum ConverterKind : byte { Round, MapRange, Smooth, Add, Multiply, Toggle, Clamp, ToText, ToNumber, Pad, Trim, Template, ListLength }
+    public enum ConverterKind : byte { Round, MapRange, Smooth, Add, Multiply, Toggle, Clamp, ToText, ToNumber, Pad, Trim, Template, ListLength, Script }
 
     /// <summary>
     /// One step of a converter chain. Round: A = decimals. MapRange: A..B to C..D. Smooth: A = rate per second. Add / Multiply: A.
     /// Clamp: A..B. ToText: A = decimals. Pad: to A characters with the first character of <see cref="Text"/> (a space when
     /// empty), B = 1 pads on the right. Template: <see cref="Text"/> with {0} replaced by the value. ListLength: the number of
-    /// items of a list, or of characters of a text.
+    /// items of a list, or of characters of a text. Script: the converter script use named by <see cref="Text"/> (plan M11).
     /// </summary>
     public struct ConverterData
     {
@@ -178,6 +180,8 @@ namespace Anim2D
             public NestedPart? Part;
             public int PartValue = -1;
             public bool Done;
+            public Script? Script;
+            public int Setting = -1;
         }
 
         /// <summary>An item of a list, or a model used without a character: values only, its bindings are not resolved.</summary>
@@ -228,6 +232,10 @@ namespace Anim2D
                     case BindingTarget.ConstraintValue:
                         r.Constraint = skeleton.FindConstraint(b.Name) ?? throw new ArgumentException($"data model '{model.Name}': no constraint '{b.Name}'");
                         if (!ConstraintValues.TrySetup(r.Constraint.DataBase, b.Setting, out _)) throw new ArgumentException($"constraint '{b.Name}' has no {b.Setting}");
+                        break;
+                    case BindingTarget.ScriptSetting:
+                        r.Other = skeleton.Data.FindScript(b.Name);
+                        if (r.Other < 0) throw new ArgumentException($"data model '{model.Name}': no script '{b.Name}'");
                         break;
                     case BindingTarget.ListSize:
                         r.Other = model.Find(b.Name);
@@ -404,6 +412,17 @@ namespace Anim2D
                         break;
                     case BindingTarget.ListRepeat: Repeat(r); break;
                     case BindingTarget.ListSize: _lists[r.Other]!.Resize((int)MathF.Round(x)); break;
+                    case BindingTarget.ScriptSetting:
+                    {
+                        if (ScriptOf(r) is not { } script) break;
+                        switch (script.Settings[r.Setting].Kind)
+                        {
+                            case ScriptSettingKind.Color: script.SetColor(r.Setting, _colors[r.Value]); break;
+                            case ScriptSettingKind.Text: if (v.T != null) script.SetText(r.Setting, v.T); break;
+                            default: script.SetNumber(r.Setting, x); break;
+                        }
+                        break;
+                    }
                     case BindingTarget.SlotText:
                         // the same string object while the value stays the same: the layout is not made again
                         if (v.T != null && r.Slot!.Attachment is TextAttachment ta) { var live = r.Slot.TextFor(ta); if (!ReferenceEquals(live.Text, v.T)) live.Text = v.T; }
@@ -411,6 +430,16 @@ namespace Anim2D
                 }
             }
             Array.Clear(_triggered);
+        }
+
+        /// <summary>The script a binding sets and its setting's index, found again only when the script is made anew.</summary>
+        static Script? ScriptOf(Bound r)
+        {
+            var scripts = r.Skeleton!.ScriptInstances;
+            var script = r.Other < scripts.Length ? scripts[r.Other] : null;
+            if (script == null) return null;
+            if (!ReferenceEquals(script, r.Script)) { r.Script = script; r.Setting = script.SettingIndex(r.Data.Inner); }
+            return r.Setting >= 0 ? script : null;
         }
 
         /// <summary>The nested part of the binding's slot and the index of its value, found again only when the part changes.</summary>
@@ -471,6 +500,12 @@ namespace Anim2D
                     v = part.Values!.Read(r.PartValue);
                     break;
                 case BindingTarget.ListSize: v.N = _lists[r.Other]!.Count; break;
+                case BindingTarget.ScriptSetting:
+                    if (ScriptOf(r) is not { } script) return;
+                    if (script.Settings[r.Setting].Kind == ScriptSettingKind.Color) { v.C = script.Color(r.Setting); v.N = v.C.A; }
+                    else if (script.Settings[r.Setting].Kind == ScriptSettingKind.Text) v.T = script.Text(r.Setting);
+                    else v.N = script.Number(r.Setting);
+                    break;
                 default: return;
             }
             Convert(r, ref v, -1, 0);
@@ -514,6 +549,10 @@ namespace Anim2D
                     case ConverterKind.ListLength:
                         if (v.T != null) v.N = v.T.Length;
                         v.T = null;
+                        break;
+                    case ConverterKind.Script:
+                        // a converter script (plan M11): toward the property, or back when reading it into the model
+                        if (r.Skeleton?.FindScript(c.Text ?? "") is ConverterScript cs) v.N = binding >= 0 ? cs.Convert(v.N) : cs.ConvertBack(v.N);
                         break;
                     default:
                         v.T = MakeText(ref r.Cache![s], c, v);

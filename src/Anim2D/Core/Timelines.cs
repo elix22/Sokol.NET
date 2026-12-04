@@ -12,12 +12,13 @@ namespace Anim2D
         Add,
     }
 
-    public enum CurveType : byte { Linear, Stepped, Bezier, EaseIn, EaseOut, EaseInOut, ElasticIn, ElasticOut, ElasticInOut }
+    /// <summary>Script: a curve script (plan M11) eases the segment; the key names its use (<see cref="CurveTimeline.ScriptCurveName"/>).</summary>
+    public enum CurveType : byte { Linear, Stepped, Bezier, EaseIn, EaseOut, EaseInOut, ElasticIn, ElasticOut, ElasticInOut, Script }
 
     /// <summary>The eased curves (cubic, and elastic with a spring's overshoot), and their names in project files.</summary>
     public static class Curves
     {
-        static readonly string[] Names = { "linear", "stepped", "bezier", "easeIn", "easeOut", "easeInOut", "elasticIn", "elasticOut", "elasticInOut" };
+        static readonly string[] Names = { "linear", "stepped", "bezier", "easeIn", "easeOut", "easeInOut", "elasticIn", "elasticOut", "elasticInOut", "script" };
 
         public static string Name(CurveType c) => Names[(int)c];
 
@@ -61,6 +62,8 @@ namespace Anim2D
         ShapePath,
         /// <summary>A text's opacity or a modifier's number (<see cref="TextTimeline"/>); target = slot | setting &lt;&lt; 20 | modifier &lt;&lt; 24.</summary>
         Text,
+        /// <summary>A script setting (<see cref="ScriptSettingTimeline"/>); target = script use * 256 + keyed setting.</summary>
+        ScriptSetting,
     }
 
     public abstract class Timeline
@@ -80,6 +83,8 @@ namespace Anim2D
         public abstract IEnumerable<long> PropertyIds { get; }
 
         long[]? _idArray;
+        /// <summary>Forgets <see cref="PropertyIdArray"/> (ids that depend on data read after the timeline: script keys).</summary>
+        internal void ForgetIds() => _idArray = null;
         /// <summary><see cref="PropertyIds"/> as an array, made once: for loops that run every frame (no iterator, no garbage).</summary>
         public long[] PropertyIdArray => _idArray ??= System.Linq.Enumerable.ToArray(PropertyIds);
 
@@ -176,6 +181,39 @@ namespace Anim2D
 
         static int[] Fill(int[] a, int v) { Array.Fill(a, v); return a; }
 
+        // curve scripts (plan M11): the use each key names, found in the data after the file is read
+        string?[]? _curveScripts;
+        ScriptData?[]? _curveUses;
+
+        /// <summary>A curve script (the use named <paramref name="use"/>) eases from <paramref name="key"/> to the next key.</summary>
+        public void SetScriptCurve(int key, string use)
+        {
+            Curves[key] = CurveType.Script;
+            (_curveScripts ??= new string?[KeyCount])[key] = use;
+            if (_curveUses != null) _curveUses[key] = null;
+        }
+
+        /// <summary>As <see cref="SetScriptCurve(int, string)"/> with the use already found (an editor copying keys).</summary>
+        public void SetScriptCurve(int key, ScriptData use)
+        {
+            SetScriptCurve(key, use.Name);
+            (_curveUses ??= new ScriptData?[KeyCount])[key] = use;
+        }
+
+        public string? ScriptCurveName(int key) => _curveScripts != null && (uint)key < (uint)_curveScripts.Length ? _curveScripts[key] : null;
+        public ScriptData? ScriptCurveUse(int key) => _curveUses != null && (uint)key < (uint)_curveUses.Length ? _curveUses[key] : null;
+
+        /// <summary>The keys' curve scripts looked up in <paramref name="data"/> (after reading a file).</summary>
+        public void ResolveScripts(SkeletonData data)
+        {
+            if (_curveScripts == null) return;
+            _curveUses = new ScriptData?[KeyCount];
+            for (int k = 0; k < KeyCount; k++)
+                if (_curveScripts[k] is { } name && data.FindScript(name) is var i && i >= 0) _curveUses[k] = data.Scripts[i];
+        }
+
+        float ScriptEase(int k, float u) => _curveUses?[k]?.SharedCurve() is { } c ? c.Ease(u) : u;
+
         /// <summary>Value of one channel at <paramref name="time"/>; before the first key the first key's value.</summary>
         public float ValueAt(float time, int channel)
         {
@@ -209,7 +247,8 @@ namespace Anim2D
                     float t0 = Times[k], t1 = Times[k + 1];
                     float v1 = Values[(k + 1) * Channels + channel];
                     if (t1 - t0 < 1e-9f) return v1;
-                    return v0 + (v1 - v0) * Anim2D.Curves.Ease(Curves[k], (time - t0) / (t1 - t0));
+                    float u = (time - t0) / (t1 - t0);
+                    return v0 + (v1 - v0) * (Curves[k] == CurveType.Script ? ScriptEase(k, u) : Anim2D.Curves.Ease(Curves[k], u));
                 }
             }
         }

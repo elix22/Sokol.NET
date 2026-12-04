@@ -35,7 +35,7 @@ public static unsafe class Anim2dShowcaseApp
         new(14, "Blend modes",      "M8",  "Thirteen glass discs drifting over a sunset, each in a blend mode drawn through a layer: overlay, darken, lighten, dodge, burn, hard and soft light, difference, exclusion, hue, saturation, colour, luminosity"),
         new(15, "Text",             "M9",  "Hebrew and Arabic paragraphs mixed with English and numbers, a wave through a title, words round a turning wheel, text set from code, shrink-to-fit and ellipsis"),
         new(16, "Layout",           "M10", "One file laid out on a phone and a tablet: a header, a carousel that goes round, tags that wrap, a grid, and a list of 1000 rows that scrolls (only the rows in sight are made)"),
-        new(17, "Scripting",        "M11", "A part driven by a C# script hook"),
+        new(17, "Scripting",        "M11", "A part made in the editor and driven by C# scripts of all seven hooks: sparks round a breathing blob, chips round a ring, an energy bar on notches, a machine that flashes when charged, a springy bob; tap the core"),
     };
 
     static sg_pass_action _passAction;
@@ -69,6 +69,7 @@ public static unsafe class Anim2dShowcaseApp
         [14] = () => new BlendScene(),
         [15] = () => new TextScene(),
         [16] = () => new LayoutScene(),
+        [17] = () => new ScriptingScene(),
     };
     static readonly System.Collections.Generic.Dictionary<int, IShowcaseScene> _opened = new();
     static IShowcaseScene? _live;
@@ -84,6 +85,9 @@ public static unsafe class Anim2dShowcaseApp
     [UnmanagedCallersOnly]
     static void Init()
     {
+        // scene 17's script classes: one call each (a plain game registers its own; no reflection)
+        Showcase.ShowcaseScripts.Register();
+        Anim2D.Scripts.Warned += m => SLog.Warning(m, "anim2d");
         sg_setup(new sg_desc
         {
             environment = sglue_environment(),

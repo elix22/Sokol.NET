@@ -267,6 +267,12 @@ namespace Anim2D
                 // a clipped slot never joins a static block (its clip moves with the scrolling)
                 if (_seg.Count > 0 && (_scissorOn || hadScissor)) FlushSegment(ref bx0, ref by0, ref bx1, ref by1);
                 if (_seg.Count > 0 && slot.Attachment is not (null or ShapeAttachment)) FlushSegment(ref bx0, ref by0, ref bx1, ref by1);
+                // a node script (plan M11) draws in the slot's place, under the slot's own picture
+                if (skeleton.NodeScriptOf(slot) is { } nodeScript)
+                {
+                    if (_seg.Count > 0) FlushSegment(ref bx0, ref by0, ref bx1, ref by1);
+                    DrawScript(nodeScript, skeleton, slot, clipping);
+                }
                 if (slot.Attachment is ClipAttachment clip)
                 {
                     if (_clipPoly.Length < clip.VertexCount * 2) _clipPoly = new float[clip.VertexCount * 2];

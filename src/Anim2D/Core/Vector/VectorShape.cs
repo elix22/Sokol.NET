@@ -311,6 +311,38 @@ namespace Anim2D
         /// </summary>
         internal void OutlineInto(List<ShapeContour> list)
         {
+            OutlinePlaced(list);
+            if (Effect != null) ApplyEffect(list);
+        }
+
+        /// <summary>A path effect script changing this outline (set on a slot's live copy: plan M11).</summary>
+        internal PathEffectScript? Effect;
+        readonly List<ShapeContour> _effectBuf = new();
+        PathWriter? _writer;
+
+        void ApplyEffect(List<ShapeContour> list)
+        {
+            _writer ??= new PathWriter();
+            while (_effectBuf.Count < list.Count) _effectBuf.Add(new ShapeContour());
+            for (int c = 0; c < list.Count; c++)
+            {
+                var src = list[c];
+                _writer.Begin(src.Closed);
+                Effect!.Apply(src.Knots, src.Closed, _writer);
+                var dst = _effectBuf[c];
+                var k = _writer.Knots;
+                if (dst.Knots.Length != k.Count) dst.Knots = new float[k.Count];
+                System.Runtime.InteropServices.CollectionsMarshal.AsSpan(k).CopyTo(dst.Knots);
+                dst.Closed = _writer.Closed;
+                list[c] = dst;
+            }
+        }
+
+        /// <summary>A shape drawn by a script (plan M11): built again in place when it changes.</summary>
+        internal static ShapeAttachment ForScript(string name) => new(name) { IsLive = true, Kind = ShapeKind.Path };
+
+        void OutlinePlaced(List<ShapeContour> list)
+        {
             list.Clear();
             if (Kind == ShapeKind.Path) { for (int i = 0; i < Contours.Count; i++) list.Add(Contours[i]); }
             else
