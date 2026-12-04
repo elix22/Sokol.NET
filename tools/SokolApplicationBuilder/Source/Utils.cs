@@ -1053,6 +1053,9 @@ namespace SokolApplicationBuilder
             var gameComponents = new List<(string Type, string Key, string Label, List<(string Name, string Kind)> Fields)>();
             var gameData = new Dictionary<string, List<(string Name, string Kind)>>();
             var gameSystems = new List<(string Type, int Order)>();
+            // Anim2D (plan M11): script classes (registered by their C# full name) and [Anim2DTest] methods
+            var anim2dScripts = new List<string>();
+            var anim2dTests = new List<string>();
             try
             {
                 using var fs = new FileStream(dllPath, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -1070,7 +1073,24 @@ namespace SokolApplicationBuilder
                 {
                     var typeDef = mr.GetTypeDefinition(typeDefHandle);
 
+                    // script tests first: a static class (where they often live) is abstract
+                    foreach (var mh in typeDef.GetMethods())
+                    {
+                        var md = mr.GetMethodDefinition(mh);
+                        if ((md.Attributes & System.Reflection.MethodAttributes.Static) == 0) continue;
+                        var access = md.Attributes & System.Reflection.MethodAttributes.MemberAccessMask;
+                        if (access is not (System.Reflection.MethodAttributes.Public or System.Reflection.MethodAttributes.Assembly or System.Reflection.MethodAttributes.FamORAssem)) continue;
+                        bool marked = false;
+                        foreach (var ah in md.GetCustomAttributes()) if (AttributeName(mr, mr.GetCustomAttribute(ah)) == "Anim2DTestAttribute") marked = true;
+                        if (marked && GetCSharpTypeName(mr, typeDef) is { } owner) anim2dTests.Add(owner + "." + mr.GetString(md.Name));
+                    }
                     if ((typeDef.Attributes & System.Reflection.TypeAttributes.Abstract) != 0) continue;
+                    if (DerivesFromAnim2DScript(mr, typeDef))
+                    {
+                        if (GetCSharpTypeName(mr, typeDef) is { } an && HasPublicParameterlessConstructor(mr, typeDef)) anim2dScripts.Add(an);
+                        else log.LogWarning($"Anim2D script '{mr.GetString(typeDef.Name)}' is not registered: it must be a public or internal class, not generic, with a public constructor without parameters.");
+                        continue;
+                    }
                     if (FindAttribute(mr, typeDef, "GameComponentAttribute") is { } gcAttr)
                     {
                         if (GetCSharpTypeName(mr, typeDef) is { } gcName)
@@ -1201,6 +1221,22 @@ namespace SokolApplicationBuilder
                 WriteGameDataMethods(sb, gameData);
                 sb.AppendLine("}");
                 sb.AppendLine("#endif");
+            }
+
+            // Anim2D scripts and tests (plan M11): plain code on every target (the editor and JIT runs register them by reflection too)
+            if (anim2dScripts.Count + anim2dTests.Count > 0)
+            {
+                sb.AppendLine("internal static class RegisteredAnim2DScripts");
+                sb.AppendLine("{");
+                sb.AppendLine("    [global::System.Runtime.CompilerServices.ModuleInitializer]");
+                sb.AppendLine("    public static void Register()");
+                sb.AppendLine("    {");
+                foreach (var t in anim2dScripts)
+                    sb.AppendLine($"        global::Anim2D.Scripts.Register(\"{t}\", static () => new global::{t}());");
+                foreach (var m in anim2dTests)
+                    sb.AppendLine($"        global::Anim2D.Scripts.RegisterTest(\"{m}\", global::{m});");
+                sb.AppendLine("    }");
+                sb.AppendLine("}");
             }
 
             string newContent = sb.ToString();
@@ -1509,6 +1545,27 @@ namespace SokolApplicationBuilder
         }
 
         /// <summary>Follows the base types inside the assembly up to a class named GameBehaviour that another assembly defines.</summary>
+        static readonly string[] Anim2DScriptBases = { "NodeScript", "LayoutScript", "ConverterScript", "PathEffectScript", "ConditionScript", "ActionScript", "CurveScript" };
+
+        // An Anim2D script: its base chain reaches one of the hook classes of the Anim2D namespace (plan M11).
+        private static bool DerivesFromAnim2DScript(MetadataReader mr, TypeDefinition typeDef)
+        {
+            for (int depth = 0; depth < 64; depth++)
+            {
+                var baseHandle = typeDef.BaseType;
+                if (baseHandle.IsNil) return false;
+                if (baseHandle.Kind == HandleKind.TypeReference)
+                {
+                    var tr = mr.GetTypeReference((TypeReferenceHandle)baseHandle);
+                    return mr.GetString(tr.Namespace) == "Anim2D" && Array.IndexOf(Anim2DScriptBases, mr.GetString(tr.Name)) >= 0;
+                }
+                if (baseHandle.Kind != HandleKind.TypeDefinition) return false;
+                typeDef = mr.GetTypeDefinition((TypeDefinitionHandle)baseHandle);
+                if (mr.GetString(typeDef.Namespace) == "Anim2D" && Array.IndexOf(Anim2DScriptBases, mr.GetString(typeDef.Name)) >= 0) return true;
+            }
+            return false;
+        }
+
         private static bool DerivesFromGameBehaviour(MetadataReader mr, TypeDefinition typeDef)
         {
             for (int depth = 0; depth < 64; depth++)
