@@ -76,6 +76,11 @@ namespace Anim2D
         public FillRule Rule;
         /// <summary>A soft edge this wide (shape units) for glows and shadows; 0 = the one-pixel smooth edge.</summary>
         public float Feather;
+        /// <summary>
+        /// A blurred edge (shape units, the Gaussian's sigma), as a drawing program's blur: the fill fades from full a
+        /// little inside the outline to nothing a little outside it, half way exactly on it. 0 = none.
+        /// </summary>
+        public float Blur;
         public bool Visible = true;
     }
 
@@ -163,7 +168,7 @@ namespace Anim2D
             X *= s; Y *= s; Width *= s; Height *= s; CornerRadius *= s;
             foreach (var c in Contours) for (int i = 0; i < c.Knots.Length; i++) c.Knots[i] *= s;
             static void P(Paint p, float s) { p.X0 *= s; p.Y0 *= s; p.X1 *= s; p.Y1 *= s; }
-            foreach (var f in Fills) { f.Feather *= s; P(f.Paint, s); }
+            foreach (var f in Fills) { f.Feather *= s; f.Blur *= s; P(f.Paint, s); }
             foreach (var t in Strokes) { t.Width *= s; t.DashOffset *= s; for (int i = 0; i < t.Dashes.Length; i++) t.Dashes[i] *= s; P(t.Paint, s); }
             Changed();
         }

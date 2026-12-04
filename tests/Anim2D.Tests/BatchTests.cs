@@ -8,6 +8,11 @@ using Xunit;
 namespace SokolAnim2DTests;
 
 /// <summary>SkeletonBatch: many characters on all cores - the same picture as one thread, callbacks on the caller, no garbage.</summary>
+/// <summary>Counts allocations on every thread: no other test may run beside it.</summary>
+[CollectionDefinition("Alone", DisableParallelization = true)]
+public class AloneCollection { }
+
+[Collection("Alone")]
 public class BatchTests
 {
     static string Dir => Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "examples", "anim2d_showcase", "Assets", "anim2d");

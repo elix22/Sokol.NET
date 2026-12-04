@@ -73,12 +73,19 @@ namespace Anim2D
 
         void Run()
         {
-            Interlocked.Exchange(ref _next, 0);
-            if (_threads.Length == 0) { Part(0); return; }
-            _done.Reset(_threads.Length);
-            foreach (var g in _go) g.Set();
-            Part(0);
-            _done.Wait();
+            // this thread takes a share too: its notes wait with the workers' so all are sent in list order
+            bool held = TrackPlayer.HoldNotes;
+            TrackPlayer.HoldNotes = true;
+            try
+            {
+                Interlocked.Exchange(ref _next, 0);
+                if (_threads.Length == 0) { Part(0); return; }
+                _done.Reset(_threads.Length);
+                foreach (var g in _go) g.Set();
+                Part(0);
+                _done.Wait();
+            }
+            finally { TrackPlayer.HoldNotes = held; }
         }
 
         void Work(int index)

@@ -11,8 +11,10 @@ namespace Anim2D
     /// Reads an SVG drawing into a skeleton: one slot with a vector shape per drawn element (path, rect, circle, ellipse,
     /// line, polyline, polygon), in document order, on the root bone. Group and element transforms are applied to the
     /// points; fills, strokes, opacity and linear / radial gradients are taken from attributes or "style". SVG's y runs down:
-    /// it is turned up, and the drawing is centred on the root. Not read: text, images, filters, masks, clip paths, patterns,
-    /// CSS style sheets - each is reported in <see cref="Result.Skipped"/>.
+    /// it is turned up, and the drawing is centred on the root. "use" (with symbols) and "switch" are followed; a clip path
+    /// becomes a clip slot (its first shape); style sheets with simple selectors (tag, .class, #id) are applied; a blur
+    /// filter becomes a soft edge. Not read: text, other filters, masks, patterns - each is reported in
+    /// <see cref="Result.Skipped"/>.
     /// </summary>
     public static class Svg
     {
@@ -34,32 +36,51 @@ namespace Anim2D
             d.Bones.Add(new BoneData(0, "root", null));
             var skin = new SkinData("default");
             d.Skins.Add(skin); d.DefaultSkin = skin;
-            var gradients = new Dictionary<string, XElement>();
-            foreach (var e in root.Descendants())
-                if (e.Name.LocalName is "linearGradient" or "radialGradient" && e.Attribute("id") is { } id) gradients[id.Value] = e;
-            var shapes = new List<(ShapeAttachment shape, string name)>();
-            Walk(root, Matrix3x2.Identity, Apply(root, new Style()), shapes, gradients, r.Skipped);
+            var w = new Walker { Ns = root.Name.Namespace, Skipped = r.Skipped, Rules = StyleSheets(root) };
+            foreach (var e in root.DescendantsAndSelf())
+                if (e.Attribute("id") is { } id)
+                {
+                    w.Ids[id.Value] = e;
+                    if (e.Name.LocalName is "linearGradient" or "radialGradient") w.Gradients[id.Value] = e;
+                }
+            w.Walk(root, Matrix3x2.Identity, Apply(root, new Style(), w.Rules), 1, 0);
             // centre the drawing on the root, y up
             float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
-            foreach (var (s, _) in shapes)
-                foreach (var c in s.Contours)
-                    for (int i = 0; i < c.Knots.Length; i += 2) { x0 = MathF.Min(x0, c.Knots[i]); x1 = MathF.Max(x1, c.Knots[i]); y0 = MathF.Min(y0, c.Knots[i + 1]); y1 = MathF.Max(y1, c.Knots[i + 1]); }
+            foreach (var en in w.Entries)
+                if (en.Shape is { } s)
+                    foreach (var c in s.Contours)
+                        for (int i = 0; i < c.Knots.Length; i += 2) { x0 = MathF.Min(x0, c.Knots[i]); x1 = MathF.Max(x1, c.Knots[i]); y0 = MathF.Min(y0, c.Knots[i + 1]); y1 = MathF.Max(y1, c.Knots[i + 1]); }
             float cx = x0 <= x1 ? (x0 + x1) / 2 : 0, cy = y0 <= y1 ? (y0 + y1) / 2 : 0;
             var used = new HashSet<string>();
-            foreach (var (s, n) in shapes)
+            var ends = new List<(ClipAttachment clip, int end)>();
+            foreach (var en in w.Entries)
             {
-                foreach (var c in s.Contours)
-                    for (int i = 0; i < c.Knots.Length; i += 2) { c.Knots[i] -= cx; c.Knots[i + 1] = cy - c.Knots[i + 1]; }
-                foreach (var f in s.Fills) Flip(f.Paint, cx, cy);
-                foreach (var t in s.Strokes) Flip(t.Paint, cx, cy);
-                string slotName = n;
-                for (int k = 2; !used.Add(slotName); k++) slotName = $"{n} {k}";
+                string slotName = en.Name;
+                for (int k = 2; !used.Add(slotName); k++) slotName = $"{en.Name} {k}";
                 var slot = new SlotData(d.Slots.Count, slotName, d.Bones[0]) { AttachmentName = slotName };
                 d.Slots.Add(slot);
-                var placed = new ShapeAttachment(slotName) { Kind = ShapeKind.Path, Opacity = s.Opacity };
-                placed.Contours.AddRange(s.Contours); placed.Fills.AddRange(s.Fills); placed.Strokes.AddRange(s.Strokes);
-                skin.Set(slot.Index, slotName, placed);
+                if (en.Shape is { } s)
+                {
+                    foreach (var c in s.Contours)
+                        for (int i = 0; i < c.Knots.Length; i += 2) { c.Knots[i] -= cx; c.Knots[i + 1] = cy - c.Knots[i + 1]; }
+                    foreach (var f in s.Fills) Flip(f.Paint, cx, cy);
+                    foreach (var t in s.Strokes) Flip(t.Paint, cx, cy);
+                    var placed = new ShapeAttachment(slotName) { Kind = ShapeKind.Path, Opacity = s.Opacity };
+                    placed.Contours.AddRange(s.Contours); placed.Fills.AddRange(s.Fills); placed.Strokes.AddRange(s.Strokes);
+                    skin.Set(slot.Index, slotName, placed);
+                }
+                else
+                {
+                    var pts = en.Clip!;
+                    var clip = new ClipAttachment(slotName) { VertexCount = pts.Count, Vertices = new float[pts.Count * 2] };
+                    for (int i = 0; i < pts.Count; i++) { clip.Vertices[i * 2] = pts[i].X - cx; clip.Vertices[i * 2 + 1] = cy - pts[i].Y; }
+                    skin.Set(slot.Index, slotName, clip);
+                    ends.Add((clip, en.ClipEnd));
+                }
             }
+            foreach (var (clip, end) in ends) clip.EndSlot = d.Slots[end];
+            var once = r.Skipped.Distinct().ToList();     // each kind of thing left out, once
+            r.Skipped.Clear(); r.Skipped.AddRange(once);
             return r;
         }
 
@@ -73,10 +94,60 @@ namespace Anim2D
             public float StrokeWidth = 1, Opacity = 1, FillOpacity = 1, StrokeOpacity = 1, MiterLimit = 4;
             public float[]? Dashes;
             public float DashOffset;
+            public string Filter = "none";
             public Style Copy() => (Style)MemberwiseClone();
         }
 
-        static Style Apply(XElement e, Style parent)
+        /// <summary>A style sheet rule with simple selectors only: tag, #id, .class and their compounds (tag.class …).</summary>
+        sealed record Rule(string? Tag, string? Id, string[] Classes, int Specificity, int Order, List<(string key, string value)> Declarations);
+
+        /// <summary>The rules of the drawing's style sheets; selectors with combinators or pseudo-classes are left out.</summary>
+        static List<Rule> StyleSheets(XElement root)
+        {
+            var rules = new List<Rule>();
+            foreach (var st in root.DescendantsAndSelf())
+            {
+                if (st.Name.LocalName != "style") continue;
+                var css = System.Text.RegularExpressions.Regex.Replace(st.Value, @"/\*.*?\*/", "", System.Text.RegularExpressions.RegexOptions.Singleline);
+                foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(css, @"([^{}@]+)\{([^{}]*)\}"))
+                {
+                    var decls = new List<(string, string)>();
+                    foreach (var part in m.Groups[2].Value.Split(';'))
+                    {
+                        int colon = part.IndexOf(':');
+                        if (colon > 0) decls.Add((part[..colon].Trim(), part[(colon + 1)..].Trim()));
+                    }
+                    foreach (var raw in m.Groups[1].Value.Split(','))
+                    {
+                        var sel = raw.Trim();
+                        if (sel.Length == 0 || sel.IndexOfAny(new[] { ' ', '>', '+', '~', ':', '[', '*' }) >= 0) continue;
+                        string? tag = null, id = null;
+                        var classes = new List<string>();
+                        foreach (System.Text.RegularExpressions.Match t in System.Text.RegularExpressions.Regex.Matches(sel, @"([.#]?)([\w-]+)"))
+                        {
+                            if (t.Groups[1].Value == ".") classes.Add(t.Groups[2].Value);
+                            else if (t.Groups[1].Value == "#") id = t.Groups[2].Value;
+                            else tag = t.Groups[2].Value;
+                        }
+                        rules.Add(new Rule(tag, id, classes.ToArray(), (id != null ? 100 : 0) + classes.Count * 10 + (tag != null ? 1 : 0), rules.Count, decls));
+                    }
+                }
+            }
+            rules.Sort((a, b) => a.Specificity != b.Specificity ? a.Specificity.CompareTo(b.Specificity) : a.Order.CompareTo(b.Order));
+            return rules;
+        }
+
+        static bool Matches(Rule r, XElement e)
+        {
+            if (r.Tag != null && r.Tag != e.Name.LocalName) return false;
+            if (r.Id != null && r.Id != e.Attribute("id")?.Value) return false;
+            if (r.Classes.Length == 0) return true;
+            var cls = (e.Attribute("class")?.Value ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            foreach (var c in r.Classes) if (Array.IndexOf(cls, c) < 0) return false;
+            return true;
+        }
+
+        static Style Apply(XElement e, Style parent, List<Rule>? rules = null)
         {
             var s = parent.Copy();
             s.Opacity = 1;                       // opacity is not inherited: it multiplies down the tree (handled by the walk)
@@ -97,9 +168,16 @@ namespace Anim2D
                     case "stroke-opacity": s.StrokeOpacity = Num(v, 1); break;
                     case "stroke-dasharray": s.Dashes = v == "none" ? null : Numbers(v).ToArray(); break;
                     case "stroke-dashoffset": s.DashOffset = Num(v, 0); break;
+                    case "filter": s.Filter = v; break;
                 }
             }
+            s.Filter = "none";                   // a filter applies to the element (its group's reaches the children through the walk)
+            // presentation attributes, then the style sheets (by specificity), then the element's own style
             foreach (var a in e.Attributes()) Set(a.Name.LocalName, a.Value);
+            if (rules != null)
+                foreach (var r in rules)
+                    if (Matches(r, e))
+                        foreach (var (k, v) in r.Declarations) Set(k, v);
             if (e.Attribute("style") is { } st)
                 foreach (var part in st.Value.Split(';'))
                 {
@@ -109,33 +187,118 @@ namespace Anim2D
             return s;
         }
 
-        static void Walk(XElement e, Matrix3x2 m, Style parent, List<(ShapeAttachment, string)> shapes, Dictionary<string, XElement> gradients, List<string> skipped, float opacity = 1)
+        /// <summary>A drawn element (a shape), or a clip path that clips the entries up to <see cref="ClipEnd"/>.</summary>
+        sealed class Entry
         {
-            foreach (var c in e.Elements())
+            public ShapeAttachment? Shape;
+            public List<Vector2>? Clip;
+            public int ClipEnd;
+            public string Name = "";
+        }
+
+        sealed class Walker
+        {
+            public XNamespace Ns = XNamespace.None;
+            public List<string> Skipped = new();
+            public List<Rule> Rules = new();
+            public readonly Dictionary<string, XElement> Ids = new(), Gradients = new();
+            public readonly List<Entry> Entries = new();
+            int _depth;
+
+            // definitions, and what describes the file rather than draws: never drawn where they stand
+            static bool NotDrawn(string tag) => tag is "defs" or "linearGradient" or "radialGradient" or "title" or "desc" or "metadata"
+                or "style" or "clipPath" or "mask" or "symbol" or "pattern" or "marker" or "filter" or "script";
+
+            public void Walk(XElement e, Matrix3x2 m, Style parent, float opacity, float blur)
             {
+                foreach (var c in e.Elements()) One(c, m, parent, opacity, blur);
+            }
+
+            /// <summary>
+            /// A filter's blur (sigma) in drawing units: a filter that is one Gaussian blur becomes the fill's blurred edge
+            /// (cheap: no extra drawing pass). Other filters are reported and left out.
+            /// </summary>
+            float Blur(string filter, Matrix3x2 m)
+            {
+                if (filter is "none" or "") return 0;
+                var id = Url(filter);
+                if (id == null || !Ids.TryGetValue(id, out var f)) { Skipped.Add("filter " + filter); return 0; }
+                var steps = f.Elements().Where(k => k.Name.Namespace == Ns).ToList();
+                if (steps.Count != 1 || steps[0].Name.LocalName != "feGaussianBlur") { Skipped.Add("filter " + id); return 0; }
+                var sd = Numbers(steps[0].Attribute("stdDeviation")?.Value ?? "0");
+                float sigma = sd.Count > 0 ? sd.Max() : 0;
+                return sigma * MathF.Sqrt(MathF.Abs(m.M11 * m.M22 - m.M12 * m.M21));
+            }
+
+            XElement? Ref(XElement e)
+            {
+                var href = e.Attributes().FirstOrDefault(a => a.Name.LocalName == "href")?.Value;
+                return href != null && href.StartsWith('#') && Ids.TryGetValue(href[1..], out var t) ? t : null;
+            }
+
+            void One(XElement c, Matrix3x2 m, Style parent, float opacity, float blur, Matrix3x2? extra = null, bool asSymbol = false)
+            {
+                if (c.Name.Namespace != Ns) return;        // other programs' data (Inkscape's namedview, Illustrator's i:pgf …)
                 string tag = c.Name.LocalName;
-                if (tag is "defs" or "linearGradient" or "radialGradient" or "title" or "desc" or "metadata" or "style") continue;
-                if (c.Attribute("display")?.Value == "none" || c.Attribute("visibility")?.Value == "hidden") continue;
-                var s = Apply(c, parent);
-                var cm = Transform(c.Attribute("transform")?.Value) * m;
+                if (NotDrawn(tag) && !asSymbol) return;
+                if (c.Attribute("display")?.Value == "none" || c.Attribute("visibility")?.Value == "hidden") return;
+                if (StyleOf(c, "display") == "none") return;
+                var s = Apply(c, parent, Rules);
+                var cm = Transform(c.Attribute("transform")?.Value) * (extra ?? Matrix3x2.Identity) * m;
                 float op = opacity * s.Opacity;
-                if (tag is "g" or "svg" or "a") { Walk(c, cm, s, shapes, gradients, skipped, op); continue; }
-                var contours = Geometry(c);
-                if (contours == null) { skipped.Add(tag + (c.Attribute("id") is { } sid ? " " + sid.Value : "")); continue; }
-                // paints first: a gradient in the element's box units needs the points before the transform
-                var fp = Paint(s.Fill, s.FillOpacity, gradients, contours, cm);
-                var sp = Paint(s.Stroke, s.StrokeOpacity, gradients, contours, cm);
-                foreach (var ct in contours)
-                    for (int i = 0; i < ct.Knots.Length; i += 2)
+                blur = MathF.Max(blur, Blur(s.Filter, cm));
+                int first = Entries.Count;
+                // a clip path: a clip slot first; it clips what this element draws
+                Entry? clip = null;
+                if (Url(c.Attribute("clip-path")?.Value ?? StyleOf(c, "clip-path")) is { } cid)
+                {
+                    if (Ids.TryGetValue(cid, out var cp) && ClipOutline(cp, cm) is { Count: >= 3 } pts)
                     {
-                        var p = Vector2.Transform(new Vector2(ct.Knots[i], ct.Knots[i + 1]), cm);
-                        ct.Knots[i] = p.X; ct.Knots[i + 1] = p.Y;
+                        clip = new Entry { Clip = pts, Name = "clip " + cid };
+                        Entries.Add(clip);
                     }
+                    else Skipped.Add("clip-path " + cid);
+                }
+                if (Url(c.Attribute("mask")?.Value ?? StyleOf(c, "mask")) is { } mid) Skipped.Add("mask " + mid);
+                Draw(c, tag, cm, s, op, blur);
+                if (clip != null)
+                {
+                    if (Entries.Count == first + 1) Entries.RemoveAt(first);   // clips nothing
+                    else clip.ClipEnd = Entries.Count - 1;
+                }
+            }
+
+            void Draw(XElement c, string tag, Matrix3x2 cm, Style s, float op, float blur)
+            {
+                if (tag is "g" or "svg" or "a" or "symbol") { Walk(c, cm, s, op, blur); return; }
+                if (tag == "switch")
+                {
+                    // the first child this reader can show: Illustrator puts its own data first, the drawing after it
+                    foreach (var k in c.Elements())
+                        if (k.Name.Namespace == Ns && k.Name.LocalName != "foreignObject" && k.Attribute("requiredExtensions") == null && k.Attribute("requiredFeatures") == null)
+                        { One(k, cm, s, op, blur); break; }
+                    return;
+                }
+                if (tag == "use")
+                {
+                    var t = Ref(c);
+                    if (t == null || _depth > 16) { Skipped.Add("use" + (c.Attribute("id") is { } uid ? " " + uid.Value : "")); return; }
+                    _depth++;
+                    One(t, cm, s, 1, blur, Matrix3x2.CreateTranslation(Num(c.Attribute("x")?.Value, 0), Num(c.Attribute("y")?.Value, 0)), asSymbol: t.Name.LocalName == "symbol");
+                    _depth--;
+                    return;
+                }
+                var contours = Geometry(c);
+                if (contours == null) { Skipped.Add(tag + (c.Attribute("id") is { } sid ? " " + sid.Value : "")); return; }
+                // paints first: a gradient in the element's box units needs the points before the transform
+                var fp = Paint(s.Fill, s.FillOpacity, Gradients, contours, cm);
+                var sp = Paint(s.Stroke, s.StrokeOpacity, Gradients, contours, cm);
+                Place(contours, cm);
                 var shape = new ShapeAttachment("s") { Kind = ShapeKind.Path, Opacity = op };
                 shape.Contours.AddRange(contours);
                 float scale = MathF.Sqrt(MathF.Abs(cm.M11 * cm.M22 - cm.M12 * cm.M21));
                 if (fp != null && tag is not ("line" or "polyline"))
-                    shape.Fills.Add(new ShapeFill { Paint = fp, Rule = s.FillRule == "evenodd" ? FillRule.EvenOdd : FillRule.NonZero });
+                    shape.Fills.Add(new ShapeFill { Paint = fp, Rule = s.FillRule == "evenodd" ? FillRule.EvenOdd : FillRule.NonZero, Blur = blur });
                 if (sp != null && s.StrokeWidth > 0)
                     shape.Strokes.Add(new ShapeStroke
                     {
@@ -144,8 +307,62 @@ namespace Anim2D
                         Join = s.Join switch { "round" => StrokeJoin.Round, "bevel" => StrokeJoin.Bevel, _ => StrokeJoin.Miter },
                         Dashes = s.Dashes is { Length: > 0 } ds ? Array.ConvertAll(ds, x => x * scale) : Array.Empty<float>(), DashOffset = s.DashOffset * scale,
                     });
-                if (shape.Fills.Count + shape.Strokes.Count == 0) continue;
-                shapes.Add((shape, c.Attribute("id")?.Value ?? tag));
+                if (shape.Fills.Count + shape.Strokes.Count == 0) return;
+                Entries.Add(new Entry { Shape = shape, Name = c.Attribute("id")?.Value ?? tag });
+            }
+
+            /// <summary>
+            /// A clip path's outline in drawing units: its first shape (through a "use" too), with the clip path's own
+            /// transform, flattened. A clip of several shapes keeps the first only (reported).
+            /// </summary>
+            List<Vector2>? ClipOutline(XElement cp, Matrix3x2 m)
+            {
+                if (cp.Attribute("clipPathUnits")?.Value == "objectBoundingBox") { Skipped.Add("clip-path in box units"); return null; }
+                var cm = Transform(cp.Attribute("transform")?.Value) * m;
+                foreach (var k in cp.Elements())
+                {
+                    var el = k; var km = Transform(k.Attribute("transform")?.Value) * cm;
+                    if (k.Name.LocalName == "use" && Ref(k) is { } t)
+                    {
+                        km = Transform(t.Attribute("transform")?.Value) * Matrix3x2.CreateTranslation(Num(k.Attribute("x")?.Value, 0), Num(k.Attribute("y")?.Value, 0)) * km;
+                        el = t;
+                    }
+                    if (Geometry(el) is not { Count: > 0 } g) continue;
+                    if (g.Count > 1 || cp.Elements().Count() > 1) Skipped.Add("clip-path shapes after the first");
+                    Place(g, km);
+                    var pts = VectorMesh.Flatten(g[0], 0.25f);
+                    if (pts.Count > 1 && pts[0] == pts[^1]) pts.RemoveAt(pts.Count - 1);
+                    return pts;
+                }
+                return null;
+            }
+
+            static void Place(List<ShapeContour> contours, Matrix3x2 m)
+            {
+                foreach (var ct in contours)
+                    for (int i = 0; i < ct.Knots.Length; i += 2)
+                    {
+                        var p = Vector2.Transform(new Vector2(ct.Knots[i], ct.Knots[i + 1]), m);
+                        ct.Knots[i] = p.X; ct.Knots[i + 1] = p.Y;
+                    }
+            }
+
+            static string? Url(string? v)
+            {
+                if (v == null) return null;
+                int h = v.IndexOf('#'), close = v.IndexOf(')');
+                return v.TrimStart().StartsWith("url(", StringComparison.Ordinal) && h >= 0 && close > h ? v[(h + 1)..close] : null;
+            }
+
+            static string? StyleOf(XElement e, string key)
+            {
+                if (e.Attribute("style") is not { } st) return null;
+                foreach (var part in st.Value.Split(';'))
+                {
+                    int colon = part.IndexOf(':');
+                    if (colon > 0 && part[..colon].Trim() == key) return part[(colon + 1)..].Trim();
+                }
+                return null;
             }
         }
 

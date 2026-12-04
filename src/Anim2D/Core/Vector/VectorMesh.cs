@@ -63,8 +63,15 @@ namespace Anim2D
         public readonly List<Rgba> Colors = new();
         /// <summary>Per vertex: black for solid and linear paints; for a radial gradient (ramp row / 255, 0, 0, 0.5): the shader then reads the texture coordinate as the place in the gradient.</summary>
         public readonly List<Rgba> Darks = new();
+        /// <summary>Per piece, relative to the piece's first vertex (see <see cref="Pieces"/>).</summary>
         public readonly List<ushort> Indices = new();
         public int VertexCount => Colors.Count;
+        /// <summary>
+        /// Vertex and index ranges a renderer draws one at a time: one piece, unless the shape needs more vertices than 16-bit
+        /// indices reach (a huge imported drawing), when its parts are built as separate pieces.
+        /// </summary>
+        public readonly List<(int VertexStart, int VertexCount, int IndexStart, int IndexCount)> Pieces = new();
+        int _pieceStart;
         /// <summary>The colours packed once (light and dark), for drawing without a tint: copied, not computed, each frame.</summary>
         internal uint[] PackedLights = Array.Empty<uint>(), PackedDarks = Array.Empty<uint>();
 
@@ -93,7 +100,7 @@ namespace Anim2D
             return Colors.Count - 1;
         }
 
-        void Tri(int a, int b, int c) { Indices.Add((ushort)a); Indices.Add((ushort)b); Indices.Add((ushort)c); }
+        void Tri(int a, int b, int c) { Indices.Add((ushort)(a - _pieceStart)); Indices.Add((ushort)(b - _pieceStart)); Indices.Add((ushort)(c - _pieceStart)); }
 
         // ── Building ──
 
@@ -106,34 +113,121 @@ namespace Anim2D
             float px = 1f / MathF.Max(pixelsPerUnit, 1e-4f);    // one pixel, in shape units
             var mesh = new VectorMesh();
             var outline = shape.Outline();
+            mesh.AddPiece(shape, outline, px, 0);
+            mesh.Pack();
+            return mesh;
+        }
+
+        /// <summary>
+        /// Builds <paramref name="outline"/> as a piece; when it needs more vertices than a piece holds, its contours are
+        /// split into groups that do not overlap (so no group changes another's fill) and each is built as its own piece;
+        /// one contour too big alone is built coarser.
+        /// </summary>
+        void AddPiece(ShapeAttachment shape, List<ShapeContour> outline, float px, int depth)
+        {
+            int v0 = VertexCount, i0 = Indices.Count;
+            _pieceStart = v0;
+            BuildInto(shape, outline, px);
+            if (VertexCount - v0 <= DrawList.MaxVerticesPerRun) { Pieces.Add((v0, VertexCount - v0, i0, Indices.Count - i0)); return; }
+            Truncate(v0, i0);
+            if (depth > 12) throw new InvalidOperationException($"shape '{shape.Name}' needs too many triangles");
+            bool trimmed = false;
+            foreach (var st in shape.Strokes) trimmed |= st.TrimStart > 0 || st.TrimEnd < 1 || st.TrimOffset != 0;
+            var groups = trimmed ? null : Halves(outline);   // a trim runs along all contours together: kept whole
+            if (groups == null) { AddPiece(shape, outline, px * 2, depth + 1); return; }
+            AddPiece(shape, groups.Value.a, px, depth + 1);
+            AddPiece(shape, groups.Value.b, px, depth + 1);
+        }
+
+        void Truncate(int v, int i)
+        {
+            Positions.RemoveRange(v * 2, Positions.Count - v * 2); Uvs.RemoveRange(v * 2, Uvs.Count - v * 2);
+            Colors.RemoveRange(v, Colors.Count - v); Darks.RemoveRange(v, Darks.Count - v);
+            Indices.RemoveRange(i, Indices.Count - i);
+        }
+
+        /// <summary>
+        /// The contours in two halves of about equal size, keeping contours whose boxes overlap together (a hole stays
+        /// with what it cuts); null when they all overlap.
+        /// </summary>
+        static (List<ShapeContour> a, List<ShapeContour> b)? Halves(List<ShapeContour> outline)
+        {
+            int n = outline.Count;
+            if (n < 2) return null;
+            var box = new (float x0, float y0, float x1, float y1)[n];
+            for (int i = 0; i < n; i++)
+            {
+                var k = outline[i].Knots;
+                float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+                for (int j = 0; j + 1 < k.Length; j += 2) { x0 = MathF.Min(x0, k[j]); x1 = MathF.Max(x1, k[j]); y0 = MathF.Min(y0, k[j + 1]); y1 = MathF.Max(y1, k[j + 1]); }
+                box[i] = (x0, y0, x1, y1);
+            }
+            // groups of overlapping boxes: sweep along x, union what overlaps
+            var parent = new int[n];
+            for (int i = 0; i < n; i++) parent[i] = i;
+            int Find(int i) { while (parent[i] != i) i = parent[i] = parent[parent[i]]; return i; }
+            var order = new int[n];
+            for (int i = 0; i < n; i++) order[i] = i;
+            Array.Sort(order, (p, q) => box[p].x0.CompareTo(box[q].x0));
+            var open = new List<int>();
+            foreach (int i in order)
+            {
+                open.RemoveAll(j => box[j].x1 < box[i].x0);
+                foreach (int j in open)
+                    if (box[j].y0 <= box[i].y1 && box[i].y0 <= box[j].y1) parent[Find(i)] = Find(j);
+                open.Add(i);
+            }
+            var groups = new Dictionary<int, List<ShapeContour>>();
+            var firsts = new List<int>();
+            for (int i = 0; i < n; i++)
+            {
+                int r = Find(i);
+                if (!groups.TryGetValue(r, out var g)) { groups[r] = g = new(); firsts.Add(r); }
+                g.Add(outline[i]);
+            }
+            if (groups.Count < 2) return null;
+            int total = 0;
+            foreach (var c in outline) total += c.Knots.Length;
+            var a = new List<ShapeContour>(); var b = new List<ShapeContour>();
+            int inA = 0;
+            foreach (int r in firsts)
+            {
+                int size = 0;
+                foreach (var c in groups[r]) size += c.Knots.Length;
+                if (inA < total / 2 || b.Count == 0 && r == firsts[^1] && a.Count == 0) { a.AddRange(groups[r]); inA += size; }
+                else b.AddRange(groups[r]);
+            }
+            if (b.Count == 0) { b.AddRange(groups[firsts[^1]]); a.RemoveAll(c => b.Contains(c)); }
+            return (a, b);
+        }
+
+        void BuildInto(ShapeAttachment shape, List<ShapeContour> outline, float px)
+        {
             var lines = new List<(List<Vector2> pts, bool closed)>();
             foreach (var c in outline) lines.Add((Flatten(c, 0.3f * px), c.Closed));
             foreach (var f in shape.Fills)
             {
                 if (!f.Visible) continue;
-                int start = mesh.VertexCount;
-                mesh.Fill(lines, f.Rule, MathF.Max(px, f.Feather));
-                mesh.Paint(start, Placed(f.Paint, shape), shape.Opacity, px);
+                int start = VertexCount;
+                if (f.Blur > 0) BlurFill(lines, f.Rule, MathF.Max(f.Blur, px / 2));
+                else Fill(lines, f.Rule, MathF.Max(px, f.Feather));
+                Paint(start, Placed(f.Paint, shape), shape.Opacity, px);
             }
             foreach (var s in shape.Strokes)
             {
                 if (!s.Visible || s.Width <= 0) continue;
-                int start = mesh.VertexCount;
+                int start = VertexCount;
                 var parts = lines;
                 if (s.TrimStart > 0 || s.TrimEnd < 1 || s.TrimOffset != 0) parts = Trim(parts, s.TrimStart, s.TrimEnd, s.TrimOffset);
                 if (s.Dashes.Length > 0) parts = Dash(parts, s.Dashes, s.DashOffset);
                 float width = s.Width, cover = 1;
                 if (width < px) { cover = width / px; width = px; }     // a hairline: one pixel wide, fainter
                 foreach (var (pts, closed) in parts)
-                    mesh.Stroke(pts, closed && parts == lines, width, s, px, lines);
-                mesh.Paint(start, Placed(s.Paint, shape), shape.Opacity * cover, px);
+                    Stroke(pts, closed && parts == lines, width, s, px, lines);
+                Paint(start, Placed(s.Paint, shape), shape.Opacity * cover, px);
             }
-            if (mesh.VertexCount > DrawList.MaxVerticesPerRun) throw new InvalidOperationException($"shape '{shape.Name}' needs too many triangles");
-            mesh.Pack();
-            return mesh;
         }
 
-        /// <summary>A paint's points are in the shape's own space: moved and turned with the shape into its bone's space, as its outline is.</summary>
         static Paint Placed(Paint p, ShapeAttachment s)
         {
             if (p.Kind == PaintKind.Solid || (s.X == 0 && s.Y == 0 && s.Rotation == 0)) return p;
@@ -178,30 +272,6 @@ namespace Anim2D
             }
         }
 
-        /// <summary>Cuts the triangles from <paramref name="start"/> on until no edge is longer than <paramref name="max"/>.</summary>
-        void Subdivide(int start, float max)
-        {
-            int firstIndex = Indices.FindIndex(i => i >= start);
-            if (firstIndex < 0) return;
-            var tris = Indices.GetRange(firstIndex, Indices.Count - firstIndex);
-            Indices.RemoveRange(firstIndex, Indices.Count - firstIndex);
-            float m2 = max * max;
-            void Cut(int a, int b, int c, int depth)
-            {
-                Vector2 A = P(a), B = P(b), C = P(c);
-                float ab = Vector2.DistanceSquared(A, B), bc = Vector2.DistanceSquared(B, C), ca = Vector2.DistanceSquared(C, A);
-                if (depth >= 14 || (ab <= m2 && bc <= m2 && ca <= m2) || VertexCount > DrawList.MaxVerticesPerRun - 8) { Tri(a, b, c); return; }
-                // split the longest edge
-                if (ab >= bc && ab >= ca) { int m = Mid(a, b); Cut(a, m, c, depth + 1); Cut(m, b, c, depth + 1); }
-                else if (bc >= ca) { int m = Mid(b, c); Cut(a, b, m, depth + 1); Cut(a, m, c, depth + 1); }
-                else { int m = Mid(c, a); Cut(a, b, m, depth + 1); Cut(m, b, c, depth + 1); }
-            }
-            for (int i = 0; i < tris.Count; i += 3) Cut(tris[i], tris[i + 1], tris[i + 2], 0);
-        }
-
-        Vector2 P(int i) => new(Positions[i * 2], Positions[i * 2 + 1]);
-        int Mid(int a, int b) => Add((P(a) + P(b)) * 0.5f, (Colors[a].A + Colors[b].A) * 0.5f);
-
         // ── Flattening ──
 
         /// <summary>The contour's curves as a polyline, no point farther than <paramref name="tolerance"/> from the curve.</summary>
@@ -241,16 +311,75 @@ namespace Anim2D
 
         // ── Fill: bands between every vertex and crossing height, filled where the rule says inside ──
 
-        struct Edge { public float X0, Y0, X1, Y1; public int Dir; }
+        struct Edge { public float X0, Y0, X1, Y1; public int Dir; public readonly float At(float y) => X0 + (y - Y0) * (X1 - X0) / (Y1 - Y0); }
+
+        void Trapezoid(in Edge l, in Edge r, float ya, float yb)
+        {
+            if (yb - ya < 1e-7f) return;
+            int v0 = Add(new Vector2(l.At(ya), ya), 1), v1 = Add(new Vector2(r.At(ya), ya), 1);
+            int v2 = Add(new Vector2(r.At(yb), yb), 1), v3 = Add(new Vector2(l.At(yb), yb), 1);
+            Tri(v0, v1, v2); Tri(v2, v3, v0);
+        }
 
         void Fill(List<(List<Vector2> pts, bool closed)> lines, FillRule rule, float fringe)
+        {
+            Inside(lines, rule);
+            AddFringe(lines, rule, fringe);
+        }
+
+        // A Gaussian's coverage at -2, -1, 0, 1, 2 sigma from the outline (outwards): the blurred edge's rings.
+        static readonly float[] BlurAt = { -2, -1, 0, 1, 2 }, BlurCover = { 1, 0.841f, 0.5f, 0.159f, 0 };
+
+        /// <summary>
+        /// A blurred fill: the inside up to 2 sigma within the outline, then rings that follow the Gaussian's edge to
+        /// 2 sigma outside it. The inward step is kept below half the shape's narrow side, so small shapes stay whole.
+        /// </summary>
+        void BlurFill(List<(List<Vector2> pts, bool closed)> lines, FillRule rule, float sigma)
+        {
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+            foreach (var (pts, _) in lines) foreach (var p in pts) { x0 = MathF.Min(x0, p.X); x1 = MathF.Max(x1, p.X); y0 = MathF.Min(y0, p.Y); y1 = MathF.Max(y1, p.Y); }
+            float inward = MathF.Min(2 * sigma, MathF.Min(x1 - x0, y1 - y0) * 0.25f);
+            var inner = new List<(List<Vector2> pts, bool closed)>();
+            var normals = new List<(List<Vector2> pts, List<Vector2> nrm)>();
+            foreach (var (pts, closed) in lines)
+            {
+                if (pts.Count < 3) continue;
+                float side = OutwardSide(pts, lines, rule);
+                int n = pts.Count;
+                var nrm = new List<Vector2>(n);
+                for (int i = 0; i < n; i++) nrm.Add(side == 0 ? Vector2.Zero : VertexNormal(pts[(i + n - 1) % n], pts[i], pts[(i + 1) % n]) * side);
+                var shrunk = new List<Vector2>(n);
+                for (int i = 0; i < n; i++) shrunk.Add(pts[i] - nrm[i] * inward);
+                inner.Add((shrunk, closed));
+                if (side != 0) normals.Add((pts, nrm));
+            }
+            Inside(inner, rule);
+            foreach (var (pts, nrm) in normals)
+            {
+                int n = pts.Count, first = VertexCount;
+                for (int i = 0; i < n; i++)
+                    for (int k = 0; k < BlurAt.Length; k++)
+                    {
+                        float d = k == 0 ? -inward : BlurAt[k] * sigma;
+                        Add(pts[i] + nrm[i] * d, BlurCover[k]);
+                    }
+                int rings = BlurAt.Length;
+                for (int i = 0; i < n; i++)
+                {
+                    int a = first + i * rings, b = first + (i + 1) % n * rings;
+                    for (int k = 0; k + 1 < rings; k++) { Tri(a + k, a + k + 1, b + k + 1); Tri(b + k + 1, b + k, a + k); }
+                }
+            }
+        }
+
+        /// <summary>The filled inside, without the smooth edge.</summary>
+        void Inside(List<(List<Vector2> pts, bool closed)> lines, FillRule rule)
         {
             // One outline that does not cross itself (most shapes): ear clipping, corners shared - far fewer vertices than
             // bands. Holes and self-crossing outlines take the bands, which follow the fill rule.
             if (lines.Count == 1 && lines[0].pts.Count >= 3 && lines[0].pts.Count <= 4000 && Simple(lines[0].pts))
             {
                 EarFill(lines[0].pts);
-                AddFringe(lines, rule, fringe);
                 return;
             }
             var edges = new List<Edge>();
@@ -273,38 +402,48 @@ namespace Anim2D
                     if (Cross(e, edges[j], out float y)) ys.Add(y);
             }
             ys.Sort();
-            var active = new List<(float xm, float xa, float xb, int dir)>();
-            float prev = float.NaN;
+            // A sweep down the bands. Between two neighbouring edges that bound the inside, a region stays open while the
+            // same two edges bound it, and becomes one trapezoid when either changes: vertices come from the outline's own
+            // corners and crossings, not from every band times every edge.
+            var active = new List<(float xm, int edge)>();
+            var live = new List<int>();
+            var open = new Dictionary<(int l, int r), float>();
+            var seen = new HashSet<(int l, int r)>();
+            var closing = new List<(int l, int r)>();
+            int nextEdge = 0;
+            float prev = float.NaN, last = float.NaN;
             for (int bi = 0; bi + 1 < ys.Count; bi++)
             {
                 float ya = ys[bi], yb = ys[bi + 1];
                 if (yb - ya < 1e-7f || ya == prev) continue;
                 prev = ya;
                 float ym = (ya + yb) / 2;
+                while (nextEdge < edges.Count && edges[nextEdge].Y0 <= ym) live.Add(nextEdge++);
+                live.RemoveAll(i => edges[i].Y1 < ym);
                 active.Clear();
-                for (int i = 0; i < edges.Count; i++)
+                foreach (int i in live)
                 {
                     var e = edges[i];
-                    if (e.Y0 > ym) break;
-                    if (e.Y1 < ym) continue;
-                    float k = (e.X1 - e.X0) / (e.Y1 - e.Y0);
-                    active.Add((e.X0 + (ym - e.Y0) * k, e.X0 + (ya - e.Y0) * k, e.X0 + (yb - e.Y0) * k, e.Dir));
+                    active.Add((e.X0 + (ym - e.Y0) * (e.X1 - e.X0) / (e.Y1 - e.Y0), i));
                 }
                 active.Sort((p, q) => p.xm.CompareTo(q.xm));
+                seen.Clear();
                 int wind = 0;
                 for (int i = 0; i + 1 < active.Count; i++)
                 {
-                    wind += active[i].dir;
+                    wind += edges[active[i].edge].Dir;
                     bool inside = rule == FillRule.NonZero ? wind != 0 : (wind & 1) != 0;
-                    if (!inside) continue;
-                    var l = active[i]; var r = active[i + 1];
-                    if (r.xm - l.xm < 1e-9f) continue;
-                    int v0 = Add(new Vector2(l.xa, ya), 1), v1 = Add(new Vector2(r.xa, ya), 1);
-                    int v2 = Add(new Vector2(r.xb, yb), 1), v3 = Add(new Vector2(l.xb, yb), 1);
-                    Tri(v0, v1, v2); Tri(v2, v3, v0);
+                    if (!inside || active[i + 1].xm - active[i].xm < 1e-9f) continue;
+                    var key = (active[i].edge, active[i + 1].edge);
+                    seen.Add(key);
+                    open.TryAdd(key, ya);
                 }
+                closing.Clear();
+                foreach (var kv in open) if (!seen.Contains(kv.Key)) closing.Add(kv.Key);
+                foreach (var k in closing) { Trapezoid(edges[k.l], edges[k.r], open[k], ya); open.Remove(k); }
+                last = yb;
             }
-            AddFringe(lines, rule, fringe);
+            foreach (var kv in open) Trapezoid(edges[kv.Key.l], edges[kv.Key.r], kv.Value, last);
         }
 
         void AddFringe(List<(List<Vector2> pts, bool closed)> lines, FillRule rule, float fringe)

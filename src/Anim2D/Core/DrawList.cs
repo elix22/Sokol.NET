@@ -421,10 +421,11 @@ namespace Anim2D
                     _dpacked[i] = dk.Pack();
                 }
             var blend = slot.Data.Blend switch { SlotBlend.Multiply => BlendState.Multiply, SlotBlend.Screen => BlendState.Screen, _ => BlendState.Normal };
-            var indices = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(mesh.Indices);
+            var allIndices = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(mesh.Indices);
             if (!clipping)
             {
-                AddTriangles(GradientRamps.Page, blend, _world.AsSpan(0, n * 2), _uvs.AsSpan(0, n * 2), indices, _vpacked.AsSpan(0, n), _dpacked.AsSpan(0, n));
+                foreach (var (vs, vc, ist, ic) in mesh.Pieces)
+                    AddTriangles(GradientRamps.Page, blend, _world.AsSpan(vs * 2, vc * 2), _uvs.AsSpan(vs * 2, vc * 2), allIndices.Slice(ist, ic), _vpacked.AsSpan(vs, vc), _dpacked.AsSpan(vs, vc));
                 return;
             }
             // Clipped: the clipper carries two numbers per vertex, so it runs three times on the same triangles (texture
@@ -435,7 +436,8 @@ namespace Anim2D
             if (_clipper.Drops(x0, y0, x1, y1)) return;
             if (_clipper.Keeps(x0, y0, x1, y1))
             {
-                AddTriangles(GradientRamps.Page, blend, _world.AsSpan(0, n * 2), _uvs.AsSpan(0, n * 2), indices, _vpacked.AsSpan(0, n), _dpacked.AsSpan(0, n));
+                foreach (var (vs, vc, ist, ic) in mesh.Pieces)
+                    AddTriangles(GradientRamps.Page, blend, _world.AsSpan(vs * 2, vc * 2), _uvs.AsSpan(vs * 2, vc * 2), allIndices.Slice(ist, ic), _vpacked.AsSpan(vs, vc), _dpacked.AsSpan(vs, vc));
                 return;
             }
             // Clipped in one pass with everything a vertex carries: x, y, u, v, light r g b a, dark r a.
@@ -452,23 +454,26 @@ namespace Anim2D
             }
             // In chunks of triangles: the clipper gives each piece its own corners, so a big shape could outgrow one run.
             const int chunk = 3 * 4096;
-            for (int from = 0; from < indices.Length; from += chunk)
+            foreach (var (vs, vc, ist, ic) in mesh.Pieces)
             {
-                _clipper.ClipInterleaved(_inter.AsSpan(0, n * stride), stride, indices.Slice(from, Math.Min(chunk, indices.Length - from)));
-                var outV = _clipper.InterleavedVertices;
-                int m = outV.Length / stride;
-                if (m == 0) continue;
-                if (_world2.Length < m * 2) { Array.Resize(ref _world2, m * 2); Array.Resize(ref _uv2, m * 2); }
-                if (_vpacked.Length < m) { Array.Resize(ref _vpacked, m); Array.Resize(ref _dpacked, m); }
-                for (int i = 0; i < m; i++)
+                for (int from = 0; from < ic; from += chunk)
                 {
-                    int o = i * stride;
-                    _world2[i * 2] = outV[o]; _world2[i * 2 + 1] = outV[o + 1]; _uv2[i * 2] = outV[o + 2]; _uv2[i * 2 + 1] = outV[o + 3];
-                    _vpacked[i] = new Rgba(outV[o + 4], outV[o + 5], outV[o + 6], outV[o + 7]).Pack();
-                    _dpacked[i] = new Rgba(outV[o + 8], 0, 0, outV[o + 9]).Pack();
+                    _clipper.ClipInterleaved(_inter.AsSpan(vs * stride, vc * stride), stride, allIndices.Slice(ist + from, Math.Min(chunk, ic - from)));
+                    var outV = _clipper.InterleavedVertices;
+                    int m = outV.Length / stride;
+                    if (m == 0) continue;
+                    if (_world2.Length < m * 2) { Array.Resize(ref _world2, m * 2); Array.Resize(ref _uv2, m * 2); }
+                    if (_vpacked.Length < m) { Array.Resize(ref _vpacked, m); Array.Resize(ref _dpacked, m); }
+                    for (int i = 0; i < m; i++)
+                    {
+                        int o = i * stride;
+                        _world2[i * 2] = outV[o]; _world2[i * 2 + 1] = outV[o + 1]; _uv2[i * 2] = outV[o + 2]; _uv2[i * 2 + 1] = outV[o + 3];
+                        _vpacked[i] = new Rgba(outV[o + 4], outV[o + 5], outV[o + 6], outV[o + 7]).Pack();
+                        _dpacked[i] = new Rgba(outV[o + 8], 0, 0, outV[o + 9]).Pack();
+                    }
+                    AddTriangles(GradientRamps.Page, blend, _world2.AsSpan(0, m * 2), _uv2.AsSpan(0, m * 2), _clipper.Indices, _vpacked.AsSpan(0, m), _dpacked.AsSpan(0, m));
+                    ClippedTriangles += _clipper.Indices.Length / 3;
                 }
-                AddTriangles(GradientRamps.Page, blend, _world2.AsSpan(0, m * 2), _uv2.AsSpan(0, m * 2), _clipper.Indices, _vpacked.AsSpan(0, m), _dpacked.AsSpan(0, m));
-                ClippedTriangles += _clipper.Indices.Length / 3;
             }
         }
 

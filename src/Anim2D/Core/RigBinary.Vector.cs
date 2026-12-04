@@ -13,7 +13,13 @@ namespace Anim2D
             o.U32((uint)s.Contours.Count);
             foreach (var c in s.Contours) { o.U8(c.Closed ? (byte)1 : (byte)0); o.U32((uint)c.Knots.Length); foreach (var k in c.Knots) o.F32(k); }
             o.U32((uint)s.Fills.Count);
-            foreach (var f in s.Fills) { o.U8((byte)f.Rule); o.F32(f.Feather); o.U8(f.Visible ? (byte)1 : (byte)0); WritePaint(o, f.Paint); }
+            foreach (var f in s.Fills)
+            {
+                // flags: 1 visible, 2 a blur follows
+                o.U8((byte)f.Rule); o.F32(f.Feather); o.U8((byte)((f.Visible ? 1 : 0) | (f.Blur > 0 ? 2 : 0)));
+                if (f.Blur > 0) o.F32(f.Blur);
+                WritePaint(o, f.Paint);
+            }
             o.U32((uint)s.Strokes.Count);
             foreach (var t in s.Strokes)
             {
@@ -56,7 +62,10 @@ namespace Anim2D
             {
                 byte rule = r.U8();
                 if (rule > (byte)FillRule.EvenOdd) throw new InvalidDataException("damaged fill");
-                var f = new ShapeFill { Rule = (FillRule)rule, Feather = r.F32(), Visible = r.U8() != 0 };
+                var f = new ShapeFill { Rule = (FillRule)rule, Feather = r.F32() };
+                byte flags = r.U8();
+                f.Visible = (flags & 1) != 0;
+                if ((flags & 2) != 0) f.Blur = r.F32();
                 f.Paint = ReadPaint(ref r);
                 s.Fills.Add(f);
             }

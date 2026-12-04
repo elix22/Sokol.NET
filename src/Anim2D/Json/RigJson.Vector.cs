@@ -46,7 +46,7 @@ namespace Anim2D
                     s.Fills.Add(new ShapeFill
                     {
                         Rule = Pick<FillRule>(Rules, Str(f, "rule") ?? "nonZero", "fill rule"), Feather = Float(f, "feather", 0),
-                        Visible = Bool(f, "visible", true), Paint = ReadPaint(f),
+                        Blur = Float(f, "blur", 0), Visible = Bool(f, "visible", true), Paint = ReadPaint(f),
                     });
             if (e.TryGetProperty("strokes", out var ss))
                 foreach (var t in ss.EnumerateArray())
@@ -103,6 +103,7 @@ namespace Anim2D
                 w.WriteStartObject();
                 if (f.Rule != FillRule.NonZero) w.WriteString("rule", Rules[(int)f.Rule]);
                 Num(w, "feather", f.Feather, 0);
+                Num(w, "blur", f.Blur, 0);
                 if (!f.Visible) w.WriteBoolean("visible", false);
                 WritePaint(w, f.Paint);
                 w.WriteEndObject();

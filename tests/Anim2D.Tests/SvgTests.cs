@@ -118,4 +118,139 @@ public class SvgTests
         foreach (var back in new[] { RigJson.Read(RigJson.Write(r.Data)), RigBinary.Read(RigBinary.Write(r.Data)) })
             Assert.Equal(top.Contours[0].Knots, ((ShapeAttachment)back.DefaultSkin!.Get(0, "top")!).Contours[0].Knots);
     }
+
+    /// <summary>The opaque area the skeleton draws (fringe triangles left out).</summary>
+    static float DrawnArea(SkeletonData d)
+    {
+        var inst = new SkeletonInstance(d);
+        inst.UpdateWorldTransform();
+        var list = new DrawList { PixelsPerUnit = 4 };
+        list.Add(inst);
+        var v = list.Vertices; var ix = list.Indices;
+        float a = 0;
+        foreach (var run in list.Runs)
+        {
+            int baseV = run.VertexStart, at = run.IndexStart;
+            for (int i = 0; i < run.IndexCount; i += 3)
+            {
+                var p = v[baseV + ix[at + i]]; var q = v[baseV + ix[at + i + 1]]; var r = v[baseV + ix[at + i + 2]];
+                if ((p.Light >> 24) < 255 || (q.Light >> 24) < 255 || (r.Light >> 24) < 255) continue;
+                a += MathF.Abs((q.X - p.X) * (r.Y - p.Y) - (r.X - p.X) * (q.Y - p.Y)) / 2;
+            }
+        }
+        return a;
+    }
+
+    [Fact]
+    public void Use_switch_and_other_programs_data_are_followed_or_left_quietly()
+    {
+        var r = Svg.Read(@"<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink'
+                xmlns:sodipodi='http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd' xmlns:i='http://ns.adobe.com/AdobeIllustrator/10.0/'>
+            <sodipodi:namedview id='base'/>
+            <defs><rect id='tile' width='10' height='10'/><symbol id='sym'><circle r='5'/></symbol></defs>
+            <use xlink:href='#tile' x='100' y='0'/>
+            <use href='#tile' transform='scale(2)'/>
+            <use xlink:href='#sym' x='-50'/>
+            <switch>
+              <foreignObject requiredExtensions='http://ns.adobe.com/AdobeIllustrator/10.0/'><i:pgfRef/></foreignObject>
+              <g i:extraneous='self'><rect width='30' height='30'/></g>
+            </switch>
+          </svg>");
+        Assert.Empty(r.Skipped);
+        Assert.Equal(4, r.Data.Slots.Count);
+        Assert.Equal(100 + 400 + MathF.PI * 25 + 900, DrawnArea(r.Data), 20f);
+    }
+
+    [Fact]
+    public void A_clip_path_becomes_a_clip_slot_over_what_it_clips_only()
+    {
+        // a 100 x 100 square clipped by a circle of radius 40 inside it, then an unclipped 10 x 10 square
+        var r = Svg.Read(@"<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink'>
+            <defs><circle id='c' cx='50' cy='50' r='40'/><clipPath id='round'><use xlink:href='#c'/></clipPath></defs>
+            <g clip-path='url(#round)'><rect width='100' height='100'/></g>
+            <rect x='200' y='0' width='10' height='10'/>
+          </svg>");
+        Assert.Empty(r.Skipped);
+        var clip = Assert.IsType<ClipAttachment>(r.Data.DefaultSkin!.Get(0, r.Data.Slots[0].Name));
+        Assert.Same(r.Data.Slots[1], clip.EndSlot);
+        Assert.Equal(MathF.PI * 40 * 40 + 100, DrawnArea(r.Data), 40f);
+        // the clip moves with the element's transform, and survives saving
+        var moved = Svg.Read(@"<svg xmlns='http://www.w3.org/2000/svg'>
+            <clipPath id='half'><rect width='50' height='100'/></clipPath>
+            <rect width='100' height='100' transform='translate(10 0)' clip-path='url(#half)'/></svg>");
+        Assert.Equal(50 * 100, DrawnArea(moved.Data), 5f);
+        Assert.Equal(50 * 100, DrawnArea(RigBinary.Read(RigBinary.Write(moved.Data))), 5f);
+    }
+
+    [Fact]
+    public void A_shape_bigger_than_one_piece_is_drawn_whole_in_pieces_without_garbage()
+    {
+        // 7000 separate squares (with a hole in each, even-odd) in one path: more vertices than 16-bit indices reach
+        var d = new System.Text.StringBuilder();
+        for (int i = 0; i < 7000; i++) { int x = i % 100 * 3, y = i / 100 * 3; d.Append($"M{x} {y}h2v2h-2z M{x + 0.5f} {y + 0.5f}h1v1h-1z "); }
+        var r = Svg.Read($"<svg xmlns='http://www.w3.org/2000/svg'><path fill-rule='evenodd' d='{d}'/></svg>");
+        var shape = (ShapeAttachment)r.Data.DefaultSkin!.Get(0, r.Data.Slots[0].Name)!;
+        var mesh = shape.MeshFor(4);
+        Assert.True(mesh.VertexCount > DrawList.MaxVerticesPerRun && mesh.Pieces.Count > 1);
+        foreach (var p in mesh.Pieces) Assert.True(p.VertexCount <= DrawList.MaxVerticesPerRun);
+        Assert.Equal(7000 * (4 - 1), DrawnArea(r.Data), 7000 * 0.02f);
+        var inst = new SkeletonInstance(r.Data);
+        var list = new DrawList { PixelsPerUnit = 4 };
+        for (int i = 0; i < 3; i++) { inst.Update(1 / 60f); list.Clear(); list.Add(inst); }
+        long a0 = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 20; i++) { inst.X += 0.1f; inst.Update(1 / 60f); list.Clear(); list.Add(inst); }
+        Assert.Equal(0, (GC.GetAllocatedBytesForCurrentThread() - a0) / 20);
+    }
+
+    [Fact]
+    public void Style_sheets_apply_by_specificity_under_the_elements_own_style_and_a_blur_softens_the_edge()
+    {
+        var r = Svg.Read(@"<svg xmlns='http://www.w3.org/2000/svg'>
+            <style type='text/css'>/* Illustrator */ .st0{fill:#FF0000;stroke:#00FF00;} rect.st0{fill:#0000ff} #special{fill:#ffffff}
+              circle, .other{stroke-width:3} a:hover{fill:#123456} g .st0{fill:#000}</style>
+            <defs><filter id='soft'><feGaussianBlur stdDeviation='2'/></filter><filter id='shadow'><feOffset dx='1'/><feGaussianBlur stdDeviation='1'/></filter></defs>
+            <path class='st0' d='M0 0h10v10h-10z'/>
+            <rect class='st0 other' width='10' height='10'/>
+            <rect id='special' class='st0' width='10' height='10'/>
+            <circle class='st0' r='5' style='fill:#ffff00'/>
+            <g transform='scale(2)' filter='url(#soft)'><circle r='5'/></g>
+            <circle r='5' filter='url(#shadow)'/>
+          </svg>");
+        ShapeAttachment At(int i) => (ShapeAttachment)r.Data.DefaultSkin!.Get(i, r.Data.Slots[i].Name)!;
+        Assert.Equal(new Rgba(1, 0, 0).Pack(), At(0).Fills[0].Paint.Color.Pack());       // .st0
+        Assert.Equal(new Rgba(0, 1, 0).Pack(), At(0).Strokes[0].Paint.Color.Pack());
+        Assert.Equal(new Rgba(0, 0, 1).Pack(), At(1).Fills[0].Paint.Color.Pack());       // rect.st0 beats .st0
+        Assert.Equal(3, At(1).Strokes[0].Width);                                         // .other, from a list of selectors
+        Assert.Equal(new Rgba(1, 1, 1).Pack(), At(2).Fills[0].Paint.Color.Pack());       // #special beats both
+        Assert.Equal(new Rgba(1, 1, 0).Pack(), At(3).Fills[0].Paint.Color.Pack());       // the element's own style wins
+        Assert.Equal(2 * 2, At(4).Fills[0].Blur, 1e-4f);                                 // sigma, scaled with the drawing
+        Assert.Equal(0, At(5).Fills[0].Blur);
+        Assert.Contains("filter shadow", r.Skipped);                                     // not a lone blur: reported
+    }
+
+    [Fact]
+    public void A_blurred_fill_keeps_its_coverage_half_on_the_outline_and_saves()
+    {
+        var sq = new ShapeAttachment("b") { Kind = ShapeKind.Path, Contours = { Paths.Rectangle(100, 100, 0) } };
+        sq.Fills.Add(new ShapeFill { Paint = Paint.Solid(Rgba.White), Blur = 5 });
+        var m = VectorMesh.Build(sq, 4);
+        // coverage summed over the area (each triangle: its area times its mean coverage) = the square's area
+        float mass = 0, onEdge = 0;
+        for (int i = 0; i < m.Indices.Count; i += 3)
+        {
+            int p = m.Indices[i], q = m.Indices[i + 1], r = m.Indices[i + 2];
+            float x0 = m.Positions[p * 2], y0 = m.Positions[p * 2 + 1], x1 = m.Positions[q * 2], y1 = m.Positions[q * 2 + 1], x2 = m.Positions[r * 2], y2 = m.Positions[r * 2 + 1];
+            mass += MathF.Abs((x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)) / 2 * (m.Colors[p].A + m.Colors[q].A + m.Colors[r].A) / 3;
+        }
+        for (int i = 0; i < m.VertexCount; i++)
+            if (MathF.Abs(MathF.Abs(m.Positions[i * 2 + 1]) - 50) < 1e-3f && MathF.Abs(MathF.Abs(m.Positions[i * 2]) - 50) < 1e-3f) onEdge = m.Colors[i].A;   // a corner
+        Assert.Equal(100 * 100, mass, 100 * 100 * 0.02f);
+        Assert.Equal(0.5f, onEdge, 1e-3f);
+        var d = new SkeletonData();
+        d.Bones.Add(new BoneData(0, "root", null));
+        d.Slots.Add(new SlotData(0, "b", d.Bones[0]) { AttachmentName = "b" });
+        var skin = new SkinData("default"); skin.Set(0, "b", sq); d.Skins.Add(skin); d.DefaultSkin = skin;
+        foreach (var back in new[] { RigJson.Read(RigJson.Write(d)), RigBinary.Read(RigBinary.Write(d)) })
+            Assert.Equal(5, ((ShapeAttachment)back.DefaultSkin!.Get(0, "b")!).Fills[0].Blur);
+    }
 }
