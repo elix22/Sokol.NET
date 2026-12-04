@@ -84,6 +84,7 @@ namespace Anim2D
                         Color = Color(se, "color", Rgba.White),
                         AttachmentName = Str(se, "attachment"),
                         Blend = ParseBlend(Str(se, "blend")),
+                        Glow = MathF.Max(0, Float(se, "glow", 0)), GlowRadius = MathF.Max(0, Float(se, "glowRadius", 16)),
                     };
                     var dark = Str(se, "dark");
                     if (dark != null) s.DarkColor = Rgba.FromHex(dark);
@@ -983,6 +984,7 @@ namespace Anim2D
                     if (s.DarkColor is Rgba d) w.WriteString("dark", d.ToHex());
                     if (s.AttachmentName != null) w.WriteString("attachment", s.AttachmentName);
                     if (s.Blend != SlotBlend.Normal) w.WriteString("blend", BlendNames[(int)s.Blend]);
+                    if (s.Glow > 0) { Num(w, "glow", s.Glow, 0); Num(w, "glowRadius", s.GlowRadius, 16); }
                     w.WriteEndObject();
                 }
                 w.WriteEndArray();

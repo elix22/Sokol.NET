@@ -133,4 +133,26 @@ public class EffectTests
             Assert.True(GC.GetAllocatedBytesForCurrentThread() - before == 0, $"{kind}: {GC.GetAllocatedBytesForCurrentThread() - before} bytes in 200 frames");
         }
     }
+
+    [Fact]
+    public void A_slots_glow_survives_both_files_and_marks_its_runs()
+    {
+        var fx = new EffectAttachment("beam", EffectKind.Beam);
+        var d = Rig(fx);
+        d.Slots[0].Glow = 1.5f; d.Slots[0].GlowRadius = 20;
+        foreach (var back in new[] { RigJson.Read(RigJson.Write(d)), RigBinary.Read(RigBinary.Write(d)) })
+        {
+            Assert.Equal(1.5f, back.Slots[0].Glow);
+            Assert.Equal(20, back.Slots[0].GlowRadius);
+        }
+        // a skeleton with no glow writes no glow section (a file as before)
+        var plain = Rig(new EffectAttachment("beam", EffectKind.Beam));
+        Assert.True(RigBinary.Write(plain).Length < RigBinary.Write(d).Length);
+        Assert.Equal(0, RigBinary.Read(RigBinary.Write(plain)).Slots[0].Glow);
+        // the glowing slot's runs carry it, and the batch needs the renderer's canvas
+        var list = Draw(new SkeletonInstance(d));
+        Assert.True(list.HasLayers);
+        Assert.All(list.Runs, r => { Assert.Equal(1.5f, r.Glow); Assert.Equal(20, r.GlowRadius); Assert.NotEqual(0, r.LayerKey); });
+        Assert.False(Draw(new SkeletonInstance(plain)).HasLayers);
+    }
 }

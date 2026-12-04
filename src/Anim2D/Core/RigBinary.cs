@@ -22,6 +22,7 @@ namespace Anim2D
         static ReadOnlySpan<byte> Magic => "A2DB"u8;
         const uint TagStrings = 0x53525453; // "STRS"
         const uint TagSkeleton = 0x4c454b53; // "SKEL"
+        const uint TagGlow = 0x574f4c47;     // "GLOW": the slots that glow (plan M12): u32 count, { u32 slot, f32 glow, f32 radius }
 
         // ── Writing ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -40,14 +41,28 @@ namespace Anim2D
                 strs.U16((ushort)b.Length); strs.Bytes(b);
             }
 
+            // a section of its own, so that readers from before it read the file (without the glow)
+            Out? glow = null;
+            int glowing = 0;
+            foreach (var s in data.Slots) if (s.Glow > 0) glowing++;
+            if (glowing > 0)
+            {
+                glow = new Out();
+                glow.U32((uint)glowing);
+                foreach (var s in data.Slots) if (s.Glow > 0) { glow.U32((uint)s.Index); glow.F32(s.Glow); glow.F32(s.GlowRadius); }
+            }
+
             var file = new Out();
             file.Bytes(Magic);
             file.U16(FormatVersion); file.U16(1);
-            file.U32(2);
-            uint headerEnd = 4 + 2 + 2 + 4 + 2 * 12;
+            uint sections = glow == null ? 2u : 3u;
+            file.U32(sections);
+            uint headerEnd = 4 + 2 + 2 + 4 + sections * 12;
             file.U32(TagStrings); file.U32(headerEnd); file.U32((uint)strs.Length);
             file.U32(TagSkeleton); file.U32(headerEnd + (uint)strs.Length); file.U32((uint)skel.Length);
+            if (glow != null) { file.U32(TagGlow); file.U32(headerEnd + (uint)strs.Length + (uint)skel.Length); file.U32((uint)glow.Length); }
             file.Bytes(strs.Span); file.Bytes(skel.Span);
+            if (glow != null) file.Bytes(glow.Span);
             return file.ToArray();
         }
 
@@ -438,7 +453,7 @@ namespace Anim2D
             uint count = BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..]);
             if (count > 64 || 12 + count * 12 > bytes.Length) throw new InvalidDataException("damaged section table");
 
-            ReadOnlySpan<byte> strs = default, skel = default;
+            ReadOnlySpan<byte> strs = default, skel = default, glowSection = default;
             for (int i = 0; i < count; i++)
             {
                 var e = bytes.Slice(12 + i * 12, 12);
@@ -448,6 +463,7 @@ namespace Anim2D
                 if ((ulong)off + len > (ulong)bytes.Length) throw new InvalidDataException("damaged section table");
                 if (tag == TagStrings) strs = bytes.Slice((int)off, (int)len);
                 else if (tag == TagSkeleton) skel = bytes.Slice((int)off, (int)len);
+                else if (tag == TagGlow) glowSection = bytes.Slice((int)off, (int)len);
             }
             if (skel.IsEmpty) throw new InvalidDataException("no skeleton section");
 
@@ -788,6 +804,18 @@ namespace Anim2D
                     if (sl.PendingIndex < 0 || sl.PendingIndex >= d.Animations.Count) throw new InvalidDataException("damaged slider animation");
                     sl.Animation = d.Animations[sl.PendingIndex];
                 }
+            if (!glowSection.IsEmpty)
+            {
+                var g = new In(glowSection);
+                uint n = g.U32();
+                if (n > (uint)d.Slots.Count) throw new InvalidDataException("damaged glow section");
+                for (uint i = 0; i < n; i++)
+                {
+                    int slot = (int)g.U32();
+                    if (slot < 0 || slot >= d.Slots.Count) throw new InvalidDataException("damaged glow section");
+                    d.Slots[slot].Glow = MathF.Max(0, g.F32()); d.Slots[slot].GlowRadius = MathF.Max(0, g.F32());
+                }
+            }
             options?.Apply(d);
             return d;
         }

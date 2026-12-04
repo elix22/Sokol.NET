@@ -17,11 +17,11 @@ sealed class BuiltInEffectsScene : IShowcaseScene
     SkeletonData? _data;
     SkeletonInstance? _s;
     readonly EffectAttachment _beam = new("beam", EffectKind.Beam), _bolt = new("bolt", EffectKind.Lightning), _trail = new("trail", EffectKind.Trail);
-    bool _beamOn = true, _boltOn = true, _trailOn = true, _walking = true;
+    bool _beamOn = true, _boltOn = true, _trailOn = true, _walking = true, _glowOn = true, _prepared;
 
     public bool Ready => _s != null;
     public string Status => _error ?? (Ready
-        ? $"beam {(_beamOn ? "on" : "off")} · lightning {(_boltOn ? "on" : "off")} · trail {(_trailOn ? "on" : "off")} · {(_walking ? "walking" : "idle")}"
+        ? $"beam {(_beamOn ? "on" : "off")} · lightning {(_boltOn ? "on" : "off")} · trail {(_trailOn ? "on" : "off")} · glow {(_glowOn ? "on" : "off")} · {(_walking ? "walking" : "idle")}"
         : "Loading…");
 
     public (string label, Action action)[] Controls => new (string, Action)[]
@@ -29,6 +29,7 @@ sealed class BuiltInEffectsScene : IShowcaseScene
         ("Beam", () => { _beamOn = !_beamOn; Show(); }),
         ("Lightning", () => { _boltOn = !_boltOn; Show(); }),
         ("Trail", () => { _trailOn = !_trailOn; Show(); }),
+        ("Glow", () => { _glowOn = !_glowOn; SetGlow(); }),
         ("Walk", () => { _walking = !_walking; Walk(); }),
     };
 
@@ -69,6 +70,7 @@ sealed class BuiltInEffectsScene : IShowcaseScene
             _s = new SkeletonInstance(_data);
             _s.SetSkin("blue");
             _s.SetSlotsToSetupPose();
+            SetGlow();
             Walk();
             _s.Tracks.Play(1, _data, "wave", loop: true);
         }
@@ -96,11 +98,24 @@ sealed class BuiltInEffectsScene : IShowcaseScene
             };
     }
 
+    // the slots' glow: their light blurred round them (drawn by the renderer's Prepare)
+    void SetGlow()
+    {
+        foreach (var slot in _data!.Slots)
+            switch (slot.Name)
+            {
+                case "beam": slot.Glow = _glowOn ? 0.9f : 0; slot.GlowRadius = 22; break;
+                case "bolt": slot.Glow = _glowOn ? 1.4f : 0; slot.GlowRadius = 16; break;
+                case "trail": slot.Glow = _glowOn ? 0.8f : 0; slot.GlowRadius = 12; break;
+            }
+    }
+
     void Walk() { if (_s != null) _s.Tracks.Play(0, _data!, _walking ? "walk" : "idle", loop: true).MixDuration = 0.3f; }
 
     public void Update(float dt) => _s?.Update(dt);
 
-    public void Draw(SkeletonRenderer renderer, in Matrix4x4 viewProj, float x, float y, float w, float h)
+    // drawn before the frame's pass: the renderer makes the glows in its own canvas (Prepare), End puts it on screen
+    public void Prepare(SkeletonRenderer renderer, in Matrix4x4 viewProj, float x, float y, float w, float h, float pixelsW, float pixelsH)
     {
         if (_s == null) return;
         float scale = MathF.Min(h * 0.8f / 300f, w * 0.5f / 260f);
@@ -108,8 +123,16 @@ sealed class BuiltInEffectsScene : IShowcaseScene
         _s.Y = y + h * 0.1f;
         _s.ScaleX = _s.ScaleY = scale;
         _s.UpdateWorldTransform();
-        renderer.Begin(viewProj);
+        renderer.Begin(viewProj, pixelsW, pixelsH);
         renderer.Draw(_s);
+        renderer.Prepare();
+        _prepared = true;
+    }
+
+    public void Draw(SkeletonRenderer renderer, in Matrix4x4 viewProj, float x, float y, float w, float h)
+    {
+        if (!_prepared) return;
+        _prepared = false;
         renderer.End();
     }
 }

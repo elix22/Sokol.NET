@@ -112,6 +112,13 @@ namespace Anim2D
         /// <summary>Name of the attachment shown in the setup pose, or null for none.</summary>
         public string? AttachmentName;
         public SlotBlend Blend = SlotBlend.Normal;
+        /// <summary>
+        /// Glow (plan M12): the slot's picture blurred and added round it, this strong (0: none; 1: as bright as the slot).
+        /// Drawn by <see cref="Render.SkeletonRenderer.Prepare"/> (without it the slot shows without its glow).
+        /// </summary>
+        public float Glow;
+        /// <summary>How far the glow reaches, in screen pixels.</summary>
+        public float GlowRadius = 16;
 
         public SlotData(int index, string name, BoneData bone)
         {

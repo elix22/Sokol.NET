@@ -8,6 +8,7 @@
 
 layout(binding=0) uniform skel_params {
     mat4 view_proj;
+    vec4 scale;     // x: the pixels' alpha and colour scaled (1; a glowing slot drawn into the glow at its strength)
 };
 
 in vec2 pos;
@@ -23,7 +24,7 @@ void main()
 {
     gl_Position = view_proj * vec4(pos, 0.0, 1.0);
     v_uv = uv;
-    v_light = light;
+    v_light = vec4(light.rgb, light.a * scale.x);
     v_dark = dark;
 }
 
@@ -100,7 +101,8 @@ void main()
 @fs comp_fs
 
 layout(binding=1) uniform comp_fs_params {
-    vec4 mode;      // x: the blend mode (SlotBlend - 4: overlay 0 ... luminosity 12); y: 1 = just copy the source
+    vec4 mode;      // x: the blend mode (SlotBlend - 4: overlay 0 ... luminosity 12); y: 1 = just copy the source,
+                    // 2 = blur the source along zw (a texel step: 9 taps), 3 = the source times x (a glow, added)
 };
 
 layout(binding=0) uniform texture2D comp_src;
@@ -154,7 +156,20 @@ float sep(int m, float b, float s)
 
 void main()
 {
+    if (mode.y > 1.5 && mode.y < 2.5)
+    {
+        // a Gaussian over 9 taps (sigma about 2 steps)
+        vec2 st = mode.zw;
+        vec4 b = texture(sampler2D(comp_src, comp_smp), c_uv) * 0.2270270270;
+        b += (texture(sampler2D(comp_src, comp_smp), c_uv + st) + texture(sampler2D(comp_src, comp_smp), c_uv - st)) * 0.1945945946;
+        b += (texture(sampler2D(comp_src, comp_smp), c_uv + st * 2.0) + texture(sampler2D(comp_src, comp_smp), c_uv - st * 2.0)) * 0.1216216216;
+        b += (texture(sampler2D(comp_src, comp_smp), c_uv + st * 3.0) + texture(sampler2D(comp_src, comp_smp), c_uv - st * 3.0)) * 0.0540540541;
+        b += (texture(sampler2D(comp_src, comp_smp), c_uv + st * 4.0) + texture(sampler2D(comp_src, comp_smp), c_uv - st * 4.0)) * 0.0162162162;
+        frag_color = b;
+        return;
+    }
     vec4 s = texture(sampler2D(comp_src, comp_smp), c_uv);
+    if (mode.y > 2.5) { frag_color = s * mode.x; return; }
     if (mode.y > 0.5) { frag_color = s; return; }
     vec4 d = texture(sampler2D(comp_dst, comp_smp), c_uv);
     vec3 cs = s.a > 1e-5 ? s.rgb / s.a : vec3(0.0);
