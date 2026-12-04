@@ -177,6 +177,34 @@ namespace Anim2D
         public void Changed() { _version++; Array.Clear(_meshes); }
         internal int Version => _version;
 
+        System.Numerics.Vector4 _box;
+        int _boxVersion = -1;
+
+        /// <summary>
+        /// The box the shape covers in its bone's space (min x, min y, max x, max y): the outline's knots, widened by half
+        /// the widest stroke and a blur's reach. Kept until <see cref="Changed"/>.
+        /// </summary>
+        public System.Numerics.Vector4 Box
+        {
+            get
+            {
+                if (_boxVersion == _version) return _box;
+                float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+                foreach (var c in Outline())
+                    for (int i = 0; i + 1 < c.Knots.Length; i += 2)
+                    {
+                        x0 = MathF.Min(x0, c.Knots[i]); x1 = MathF.Max(x1, c.Knots[i]);
+                        y0 = MathF.Min(y0, c.Knots[i + 1]); y1 = MathF.Max(y1, c.Knots[i + 1]);
+                    }
+                float pad = 0;
+                foreach (var t in Strokes) if (t.Visible) pad = MathF.Max(pad, t.Width / 2 * t.MiterLimit);
+                foreach (var f in Fills) if (f.Visible) pad = MathF.Max(pad, MathF.Max(f.Feather, 2 * f.Blur));
+                _box = x0 <= x1 ? new System.Numerics.Vector4(x0 - pad, y0 - pad, x1 + pad, y1 + pad) : default;
+                _boxVersion = _version;
+                return _box;
+            }
+        }
+
         /// <summary>The outline as contours of knots in the shape's bone space (primitives are made here).</summary>
         public List<ShapeContour> Outline()
         {

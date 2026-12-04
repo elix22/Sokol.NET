@@ -590,6 +590,19 @@ namespace Anim2D
                     if (world.Length < n) _boundsScratch = world = new float[n];
                     m.ComputeWorldVertices(slot, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(slot.Deform), world);
                 }
+                else if (slot.Attachment is ShapeAttachment sh && slot.Color.A > 0)
+                {
+                    var b = sh.Box;
+                    if (b.Z < b.X) continue;
+                    n = 8;
+                    var bone = slot.Bone;
+                    for (int c = 0; c < 4; c++)
+                    {
+                        float lx = (c & 1) == 0 ? b.X : b.Z, ly = c < 2 ? b.Y : b.W;
+                        world[c * 2] = bone.A * lx + bone.B * ly + bone.WorldX;
+                        world[c * 2 + 1] = bone.C * lx + bone.D * ly + bone.WorldY;
+                    }
+                }
                 else continue;
                 for (int i = 0; i < n; i += 2)
                 {

@@ -253,4 +253,15 @@ public class SvgTests
         foreach (var back in new[] { RigJson.Read(RigJson.Write(d)), RigBinary.Read(RigBinary.Write(d)) })
             Assert.Equal(5, ((ShapeAttachment)back.DefaultSkin!.Get(0, "b")!).Fills[0].Blur);
     }
+
+    [Fact]
+    public void A_drawing_of_shapes_has_bounds_to_frame_it_by()
+    {
+        var r = Svg.Read("<svg xmlns='http://www.w3.org/2000/svg'><rect width='100' height='50'/><rect x='300' y='0' width='10' height='10' fill='none' stroke='red' stroke-width='4'/></svg>");
+        var s = new SkeletonInstance(r.Data);
+        s.UpdateWorldTransform();
+        Assert.True(s.GetBounds(out var x0, out var y0, out var x1, out var y1));
+        Assert.Equal(310 + 2 * 4, x1 - x0, 1e-3f);                  // half the stroke past each side (miter limit 4)
+        Assert.Equal(50 + 8, y1 - y0, 1e-3f);                       // the filled one, and the stroked one's pad above the top
+    }
 }
