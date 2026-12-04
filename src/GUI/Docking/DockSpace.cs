@@ -62,6 +62,7 @@ public sealed class DockSpace : Widget
             foreach (var c in base.FocusTraversalChildren) yield return c;
             foreach (var leaf in Root.EnumerateLeaves())
             {
+                if (leaf.Hidden) continue;
                 int idx = leaf.ActivePanelIndex;
                 if (idx >= 0 && idx < leaf.Panels.Count)
                     yield return leaf.Panels[idx].Content;
@@ -120,12 +121,28 @@ public sealed class DockSpace : Widget
         ArrangeTree();
     }
 
+    /// <summary>
+    /// A node shown alone over the whole dock space (a panel maximized, or the centre with the side docks hidden); the
+    /// rest keep their places and come back when this is null again. A node no longer in the tree is let go.
+    /// </summary>
+    public DockNode? Maximized
+    {
+        get => _maximized;
+        set { _maximized = value; ArrangeTree(); RaiseTreeChanged(); }
+    }
+    DockNode? _maximized;
+
     private void ArrangeTree()
     {
-        Root.Arrange(new Rect(0, TopInset, Bounds.Width, MathF.Max(0, Bounds.Height - TopInset)), DividerSize);
+        var all = new Rect(0, TopInset, Bounds.Width, MathF.Max(0, Bounds.Height - TopInset));
+        Root.Arrange(all, DividerSize);
+        if (_maximized != null && !Root.Contains(_maximized)) _maximized = null;
+        Hide(Root, _maximized, all);
+        if (_maximized != null) _maximized.Arrange(all, DividerSize);
         // Size each panel's content widget to fill the leaf minus tab bar.
         foreach (var leaf in Root.EnumerateLeaves())
         {
+            if (leaf.Hidden) { foreach (var p in leaf.Panels) p.Content.Visible = false; continue; }
             var b = leaf.ComputedBounds;
             var content = new Rect(b.X, b.Y + TabBarHeight,
                                    b.Width, MathF.Max(0, b.Height - TabBarHeight));
@@ -136,6 +153,24 @@ public sealed class DockSpace : Widget
                 p.Content.Visible = i == leaf.ActivePanelIndex;
             }
         }
+    }
+
+    /// <summary>Marks the nodes away from <paramref name="keep"/> hidden (none when it is null); the ones above it span everything.</summary>
+    static void Hide(DockNode node, DockNode? keep, Rect all)
+    {
+        node.Hidden = keep != null && !node.Contains(keep) && !keep.Contains(node);
+        if (node.Hidden) node.ComputedBounds = Rect.Empty;
+        else if (keep != null && node != keep && node.Contains(keep)) node.ComputedBounds = all;
+        if (keep != null && keep.Contains(node) && node != keep) { Unhide(node); return; }
+        if (node.First != null) Hide(node.First, keep, all);
+        if (node.Second != null) Hide(node.Second, keep, all);
+    }
+
+    static void Unhide(DockNode node)
+    {
+        node.Hidden = false;
+        if (node.First != null) Unhide(node.First);
+        if (node.Second != null) Unhide(node.Second);
     }
 
     // ─── Draw ────────────────────────────────────────────────────────────────
@@ -160,6 +195,7 @@ public sealed class DockSpace : Widget
         _holes.Clear();
         foreach (var leaf in Root.EnumerateLeaves())
         {
+            if (leaf.Hidden) continue;
             var active = leaf.ActivePanelIndex >= 0 && leaf.ActivePanelIndex < leaf.Panels.Count ? leaf.Panels[leaf.ActivePanelIndex] : null;
             if (active?.Content != null && !active.IsFloating) GpuView.CollectHoles(active.Content, _holes);
         }
@@ -170,7 +206,7 @@ public sealed class DockSpace : Widget
 
         foreach (var leaf in Root.EnumerateLeaves())
         {
-            DrawLeaf(renderer, leaf, theme);
+            if (!leaf.Hidden) DrawLeaf(renderer, leaf, theme);
         }
 
         // Dividers (drawn after leaves so they appear on top).
@@ -391,6 +427,7 @@ public sealed class DockSpace : Widget
         // Panel content widgets get priority if the point is inside them.
         foreach (var leaf in Root.EnumerateLeaves())
         {
+            if (leaf.Hidden) continue;
             var b = leaf.ComputedBounds;
             var body = new Rect(b.X, b.Y + TabBarHeight, b.Width, MathF.Max(0, b.Height - TabBarHeight));
             if (!body.Contains(local)) continue;
@@ -421,7 +458,7 @@ public sealed class DockSpace : Widget
         // Overflow "»" button: a menu of the hidden tabs of that leaf.
         foreach (var (oLeaf, oRect) in _tabOverflowButtons)
         {
-            if (!oRect.Contains(local)) continue;
+            if (oLeaf.Hidden || !oRect.Contains(local)) continue;
             _tabWidthCache.TryGetValue(oLeaf, out var ws);
             var items = new List<MenuItem>();
             for (int i = 0; i < oLeaf.Panels.Count; i++)

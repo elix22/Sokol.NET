@@ -17,6 +17,9 @@ public sealed class InputRouter
 
     // Tooltip hover-delay tracking
     private Vector2 _lastMousePos;
+
+    /// <summary>Where the pointer was last seen over the GUI (screen units), e.g. for "the panel under the mouse".</summary>
+    public Vector2 LastPointer => _lastMousePos;
     private double  _hoverStartTime;
     private bool    _tooltipShown;
     private string? _lastTooltipText;

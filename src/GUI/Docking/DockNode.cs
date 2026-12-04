@@ -152,10 +152,20 @@ public sealed class DockNode
             foreach (var n in Second.EnumerateLeaves()) yield return n;
     }
 
+    /// <summary>Hidden while another node of the dock space is maximized (<see cref="DockSpace.Maximized"/>): not drawn, not hit.</summary>
+    public bool Hidden { get; internal set; }
+
+    /// <summary>Whether <paramref name="node"/> is this node or below it.</summary>
+    public bool Contains(DockNode node)
+    {
+        for (var n = node; n != null; n = n.Parent) if (n == this) return true;
+        return false;
+    }
+
     /// <summary>Find the leaf under <paramref name="local"/> (DockSpace-local coords).</summary>
     public DockNode? HitTestLeaf(Vector2 local)
     {
-        if (!ComputedBounds.Contains(local)) return null;
+        if (Hidden || !ComputedBounds.Contains(local)) return null;
         if (IsLeaf) return this;
         return First?.HitTestLeaf(local) ?? Second?.HitTestLeaf(local);
     }
@@ -189,7 +199,7 @@ public sealed class DockNode
     /// <summary>Divider rect for this split node (DockSpace-local coords); empty for leaves.</summary>
     public Rect DividerRect(float dividerSize)
     {
-        if (IsLeaf || First == null || Second == null) return Rect.Empty;
+        if (IsLeaf || First == null || Second == null || First.Hidden || Second.Hidden) return Rect.Empty;
         return Type == DockNodeType.SplitHorizontal
             ? new Rect(First.ComputedBounds.Right, ComputedBounds.Y, dividerSize, ComputedBounds.Height)
             : new Rect(ComputedBounds.X, First.ComputedBounds.Bottom, ComputedBounds.Width, dividerSize);
