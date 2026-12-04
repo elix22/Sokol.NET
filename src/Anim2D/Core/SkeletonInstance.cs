@@ -283,11 +283,12 @@ namespace Anim2D
             for (int i = 0; i < Constraints.Length; i++)
             {
                 int first = int.MaxValue;
-                foreach (var b in Constraints[i].Constrained) first = Math.Min(first, b.Data.Index);
+                for (int i286 = 0; i286 < Constraints[i].Constrained.Count; i286++) { var b = Constraints[i].Constrained[i286]; first = Math.Min(first, b.Data.Index); }
                 _firstConstrained[i] = first;
             }
             _constraintsByData = new Constraint[cds.Count];
-            foreach (var c in Constraints) _constraintsByData[data.Constraints.IndexOf(c.DataBase)] = c;
+            var s290 = Constraints.AsSpan();
+            for (int i290 = 0; i290 < s290.Length; i290++) { var c = s290[i290]; _constraintsByData[data.Constraints.IndexOf(c.DataBase)] = c; }
             SetSlotsToSetupPose();
             UpdateWorldTransform();
         }
@@ -321,7 +322,7 @@ namespace Anim2D
         /// <summary>The constraint made from <c>Data.Constraints[dataIndex]</c>.</summary>
         public Constraint ConstraintAt(int dataIndex) => _constraintsByData[dataIndex];
 
-        public Constraint? FindConstraint(string name) { foreach (var c in Constraints) if (c.DataBase.Name == name) return c; return null; }
+        public Constraint? FindConstraint(string name) { for (int i324 = 0; i324 < Constraints.Length; i324++) { var c = Constraints[i324]; if (c.DataBase.Name == name) return c; } return null; }
 
         /// <summary>
         /// Advances animations by <paramref name="delta"/> seconds, writes the animated pose and computes world
@@ -352,15 +353,17 @@ namespace Anim2D
         /// </summary>
         public void AnimateNested(float delta)
         {
-            foreach (var slot in Slots)
+            var s355 = Slots.AsSpan();
+            for (int i355 = 0; i355 < s355.Length; i355++)
             {
-                if (slot.Repeating) { foreach (var p in slot.Repeats) p.Animate(delta); continue; }
+                var slot = s355[i355];
+                if (slot.Repeating) { for (int i357 = 0; i357 < slot.Repeats.Count; i357++) { var p = slot.Repeats[i357]; p.Animate(delta); } continue; }
                 SyncNested(slot)?.Animate(delta);
             }
         }
 
-        public Bone? FindBone(string name) { foreach (var b in Bones) if (b.Data.Name == name) return b; return null; }
-        public SkeletonSlot? FindSlot(string name) { foreach (var s in Slots) if (s.Data.Name == name) return s; return null; }
+        public Bone? FindBone(string name) { for (int i362 = 0; i362 < Bones.Length; i362++) { var b = Bones[i362]; if (b.Data.Name == name) return b; } return null; }
+        public SkeletonSlot? FindSlot(string name) { for (int i363 = 0; i363 < Slots.Length; i363++) { var s = Slots[i363]; if (s.Data.Name == name) return s; } return null; }
 
         /// <summary>
         /// Copies the animated pose into the final pose, computes world transforms parents first, then applies each
@@ -368,8 +371,10 @@ namespace Anim2D
         /// </summary>
         public void UpdateWorldTransform()
         {
-            foreach (var b in Bones)
+            var s371 = Bones.AsSpan();
+            for (int i371 = 0; i371 < s371.Length; i371++)
             {
+                var b = s371[i371];
                 if (!b.Active) continue;
                 b.Applied = b.Pose;
                 b.UpdateWorldTransform();
@@ -384,8 +389,10 @@ namespace Anim2D
             }
             PendingPhysicsDelta = 0;
             if (PhysicsMode == PhysicsMode.Reset) PhysicsMode = PhysicsMode.Run;
-            foreach (var slot in Slots)
+            var s387 = Slots.AsSpan();
+            for (int i387 = 0; i387 < s387.Length; i387++)
             {
+                var slot = s387[i387];
                 if (slot.Repeating)
                 {
                     if (slot.Attachment != slot.RepeatFor) { slot.Repeats.Clear(); slot.RepeatFor = null; }
@@ -450,13 +457,15 @@ namespace Anim2D
         public void PhysicsMove(float dx, float dy)
         {
             var d = new System.Numerics.Vector2(dx / (MathF.Abs(ScaleX) < 1e-6f ? 1e-6f : ScaleX), dy / (MathF.Abs(ScaleY) < 1e-6f ? 1e-6f : ScaleY));
-            foreach (var c in Constraints) if (c is PhysicsConstraint p) p.Moved(d);
+            var s453 = Constraints.AsSpan();
+            for (int i453 = 0; i453 < s453.Length; i453++) { var c = s453[i453]; if (c is PhysicsConstraint p) p.Moved(d); }
         }
 
         /// <summary>Tells physics the game turned the character by <paramref name="degrees"/> about its origin.</summary>
         public void PhysicsTurn(float degrees)
         {
-            foreach (var c in Constraints) if (c is PhysicsConstraint p) p.Turned(degrees);
+            var s459 = Constraints.AsSpan();
+            for (int i459 = 0; i459 < s459.Length; i459++) { var c = s459[i459]; if (c is PhysicsConstraint p) p.Turned(degrees); }
         }
 
         /// <summary>What this character costs to show now (draws it into a scratch list to count).</summary>
@@ -465,9 +474,11 @@ namespace Anim2D
             var list = new DrawList();
             list.Add(this);
             var c = new SkeletonCost { Bones = Bones.Length, Slots = Slots.Length, Constraints = Constraints.Length };
-            foreach (var b in Bones) if (b.Active) c.ActiveBones++;
-            foreach (var s in Slots) if (s.Attachment != null && s.Color.A > 0 && s.Bone.Active) c.VisibleSlots++;
-            foreach (var e in Tracks.Tracks) for (var f = e; f != null; f = f.MixingFrom) c.Timelines += f.Animation.Timelines.Count;
+            var s468 = Bones.AsSpan();
+            for (int i468 = 0; i468 < s468.Length; i468++) { var b = s468[i468]; if (b.Active) c.ActiveBones++; }
+            var s469 = Slots.AsSpan();
+            for (int i469 = 0; i469 < s469.Length; i469++) { var s = s469[i469]; if (s.Attachment != null && s.Color.A > 0 && s.Bone.Active) c.VisibleSlots++; }
+            for (int i470 = 0; i470 < Tracks.Tracks.Count; i470++) { var e = Tracks.Tracks[i470]; for (var f = e; f != null; f = f.MixingFrom) c.Timelines += f.Animation.Timelines.Count; }
             c.Vertices = list.VertexCount; c.Triangles = list.IndexCount / 3; c.ClippedTriangles = list.ClippedTriangles; c.DrawCalls = list.Runs.Count;
             return c;
         }
@@ -475,12 +486,13 @@ namespace Anim2D
         /// <summary>Drops all physics lag and motion at once.</summary>
         public void ResetPhysics()
         {
-            foreach (var c in Constraints) if (c is PhysicsConstraint p) p.Reset();
+            var s478 = Constraints.AsSpan();
+            for (int i478 = 0; i478 < s478.Length; i478++) { var c = s478[i478]; if (c is PhysicsConstraint p) p.Reset(); }
         }
 
-        public void SetToSetupPose() { SetBonesToSetupPose(); SetSlotsToSetupPose(); foreach (var c in Constraints) c.SetToSetupPose(); }
+        public void SetToSetupPose() { SetBonesToSetupPose(); SetSlotsToSetupPose(); for (int i481 = 0; i481 < Constraints.Length; i481++) { var c = Constraints[i481]; c.SetToSetupPose(); } }
 
-        public void SetBonesToSetupPose() { foreach (var b in Bones) b.SetToSetupPose(); }
+        public void SetBonesToSetupPose() { for (int i483 = 0; i483 < Bones.Length; i483++) { var b = Bones[i483]; b.SetToSetupPose(); } }
 
         public void SetSlotsToSetupPose()
         {
@@ -549,13 +561,18 @@ namespace Anim2D
         void UpdateActive()
         {
             bool Has(BoneData b) => (Skin?.Bones.Contains(b) ?? false) || (Data.DefaultSkin?.Bones.Contains(b) ?? false);
-            foreach (var b in Bones)
+            var s552 = Bones.AsSpan();
+            for (int i552 = 0; i552 < s552.Length; i552++)
+            { var b = s552[i552];
                 b.Active = (!b.Data.SkinRequired || Has(b.Data)) && (b.Parent == null || b.Parent.Active);
-            foreach (var c in Constraints)
+            }
+            var s554 = Constraints.AsSpan();
+            for (int i554 = 0; i554 < s554.Length; i554++)
             {
+                var c = s554[i554];
                 var d = c.DataBase;
                 bool on = !d.SkinRequired || (Skin?.Constraints.Contains(d) ?? false) || (Data.DefaultSkin?.Constraints.Contains(d) ?? false);
-                foreach (var b in c.Constrained) if (!b.Active) on = false;
+                for (int i558 = 0; i558 < c.Constrained.Count; i558++) { var b = c.Constrained[i558]; if (!b.Active) on = false; }
                 c.Active = on;
             }
         }
@@ -580,8 +597,10 @@ namespace Anim2D
             minX = minY = float.MaxValue; maxX = maxY = float.MinValue;
             float[] world = _boundsScratch;
             bool any = false;
-            foreach (var slot in DrawOrder)
+            var s583 = DrawOrder.AsSpan();
+            for (int i583 = 0; i583 < s583.Length; i583++)
             {
+                var slot = s583[i583];
                 int n;
                 if (slot.Attachment is RegionAttachment r) { n = 8; WorldVertices.Region(slot.Bone, r, world); }
                 else if (slot.Attachment is MeshAttachment m)

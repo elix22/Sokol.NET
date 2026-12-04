@@ -26,7 +26,8 @@ namespace Anim2D
         /// <summary>Adjusts the final pose of the constrained bones and recomputes their world transforms.</summary>
         public abstract void Apply(SkeletonInstance skeleton);
         /// <summary>Bones this constraint writes, for recomputing their children.</summary>
-        public abstract IEnumerable<Bone> Constrained { get; }
+        /// <summary>The bones the constraint moves (a list: walked with an index, no iterator).</summary>
+        public abstract IReadOnlyList<Bone> Constrained { get; }
     }
 
     // ── IK ────────────────────────────────────────────────────────────────────────────────────────────
@@ -74,7 +75,7 @@ namespace Anim2D
         }
 
         public override ConstraintData DataBase => Data;
-        public override IEnumerable<Bone> Constrained => Bones;
+        public override IReadOnlyList<Bone> Constrained => Bones;
 
         public override void SetToSetupPose()
         {
@@ -273,7 +274,7 @@ namespace Anim2D
         }
 
         public override ConstraintData DataBase => Data;
-        public override IEnumerable<Bone> Constrained => Bones;
+        public override IReadOnlyList<Bone> Constrained => Bones;
 
         public override void SetToSetupPose()
         {
@@ -311,10 +312,14 @@ namespace Anim2D
 
         public override void Apply(SkeletonInstance skeleton)
         {
-            foreach (var b in Bones)
+            var s315 = Bones.AsSpan();
+            for (int i315 = 0; i315 < s315.Length; i315++)
             {
-                foreach (var map in Data.Maps)
+                var b = s315[i315];
+                var s317 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(Data.Maps);
+                for (int i317 = 0; i317 < s317.Length; i317++)
                 {
+                    var map = s317[i317];
                     float mix = MixOf(map.To);
                     if (mix == 0) continue;
                     float v = Read(map.From) * map.Scale + map.Offset;

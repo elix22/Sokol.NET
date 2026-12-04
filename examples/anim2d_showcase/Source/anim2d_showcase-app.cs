@@ -30,9 +30,10 @@ public static unsafe class Anim2dShowcaseApp
         new(9,  "Vector",           "M8",  "A landscape of vector shapes: gradients, a soft glow, curved paths, dashes, a trimmed ring, shapes on turning bones"),
         new(10, "Crowd (stress)",   "M8",  "Many characters and vector props in one scene, as a game has: add more and watch the frame time"),
         new(11, "Drawings (SVG)",   "M8",  "Drawings imported from SVG files: a blurred belly, colours from a style sheet, 303 shapes, a clip path, an embedded photo - all moving; add more and watch the frame time"),
-        new(12, "Text",             "M9",  "Hebrew, Arabic and English paragraphs, animated letters, text on a path"),
-        new(13, "Layout",           "M10", "A scrolling list and a card that fits a phone and a tablet"),
-        new(14, "Scripting",        "M11", "A part driven by a C# script hook"),
+        new(12, "In a 3D world",    "M8",  "Characters standing in a Sokol.NET 3D scene: hidden behind boxes, facing the orbiting camera, a vector sign on a wall, a 2D overlay on top"),
+        new(13, "Text",             "M9",  "Hebrew, Arabic and English paragraphs, animated letters, text on a path"),
+        new(14, "Layout",           "M10", "A scrolling list and a card that fits a phone and a tablet"),
+        new(15, "Scripting",        "M11", "A part driven by a C# script hook"),
     };
 
     static sg_pass_action _passAction;
@@ -61,6 +62,7 @@ public static unsafe class Anim2dShowcaseApp
         [9] = () => new VectorScene(),
         [10] = () => new CrowdScene(),
         [11] = () => new DrawingsScene(),
+        [12] = () => new World3DScene(),
     };
     static readonly System.Collections.Generic.Dictionary<int, IShowcaseScene> _opened = new();
     static IShowcaseScene? _live;

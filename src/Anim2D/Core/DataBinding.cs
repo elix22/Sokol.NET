@@ -322,7 +322,7 @@ namespace Anim2D
 
         void Changed(int i)
         {
-            if (_observers[i] is { } list) foreach (var o in list) o(Model.Values[i].Name);
+            if (_observers[i] is { } list) for (int i325 = 0; i325 < list.Count; i325++) { var o = list[i325]; o(Model.Values[i].Name); }
         }
 
         // ── Moving values ──

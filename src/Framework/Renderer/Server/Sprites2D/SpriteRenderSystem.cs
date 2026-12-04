@@ -136,6 +136,14 @@ namespace GameEditor.Framework.Renderer.Server.Sprites2D
                         count++;
                     }
                 }
+            // the camera's right and up in the world (two screen points taken back into it), for skeletons facing it
+            Vector3 camRight = Vector3.UnitX, camUp = Vector3.UnitY;
+            if (skeletons && Matrix4x4.Invert(viewProj, out var invVp))
+            {
+                Vector3 At(float x, float y) { var p = Vector4.Transform(new Vector4(x, y, 0.5f, 1f), invVp); return new Vector3(p.X, p.Y, p.Z) / p.W; }
+                Vector3 c0 = At(0, 0);
+                camRight = Vector3.Normalize(At(0.1f, 0) - c0); camUp = Vector3.Normalize(At(0, 0.1f) - c0);
+            }
             if (skeletons)
                 foreach (var row in world.Query<ActiveFlag, Skeleton2DRenderer, Transform>()
                                          .EnumerateWithEntities<ActiveFlag, Skeleton2DRenderer, Transform>())
@@ -145,6 +153,22 @@ namespace GameEditor.Framework.Renderer.Server.Sprites2D
                     if (!sk.Visible || sk.Color.W <= 0f) continue;
                     if (!Scene.Skeleton2DSystem.Sync(ref sk)) continue;
                     Matrix4x4 model = Transform.GetWorldMatrix(world, row.Item3.Value);
+                    if (sk.Billboard != Skeleton2DBillboard.Off)
+                    {
+                        // facing the camera: the entity's position and scale kept, its turn replaced
+                        float sx = new Vector3(model.M11, model.M12, model.M13).Length(), sy = new Vector3(model.M21, model.M22, model.M23).Length();
+                        Vector3 right = camRight, up = camUp;
+                        if (sk.Billboard == Skeleton2DBillboard.Y)
+                        {
+                            var flat = new Vector3(camRight.X, 0f, camRight.Z);
+                            right = flat.LengthSquared() > 1e-6f ? Vector3.Normalize(flat) : Vector3.UnitX;
+                            up = Vector3.UnitY;
+                        }
+                        var normal = Vector3.Normalize(Vector3.Cross(right, up));
+                        var pos = model.Translation;
+                        model = new Matrix4x4(right.X * sx, right.Y * sx, right.Z * sx, 0, up.X * sy, up.Y * sy, up.Z * sy, 0,
+                                              normal.X, normal.Y, normal.Z, 0, pos.X, pos.Y, pos.Z, 1);
+                    }
                     float unit = 1f / MathF.Max(1e-4f, sk.PixelsPerUnit);
                     if (skels == _skeletons.Length) Array.Resize(ref _skeletons, skels * 2);
                     _skeletons[skels] = (sk.Instance!, Matrix4x4.CreateScale(unit, unit, 1f) * model);

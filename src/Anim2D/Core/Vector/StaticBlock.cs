@@ -26,13 +26,16 @@ namespace Anim2D
         {
             Members = members.ToArray();
             int nv = 0, ni = 0;
-            foreach (var m in members) { nv += m.VertexCount; ni += m.Indices.Count; }
+            var s29 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(members);
+            for (int i29 = 0; i29 < s29.Length; i29++) { var m = s29[i29]; { nv += m.VertexCount; ni += m.Indices.Count; } }
             Vertices = new DrawVertex[nv];
             Indices = new ushort[ni];
             float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
             int v = 0, i = 0;
-            foreach (var m in members)
+            var s34 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(members);
+            for (int i34 = 0; i34 < s34.Length; i34++)
             {
+                var m = s34[i34];
                 for (int k = 0; k < m.VertexCount; k++)
                 {
                     ref var d = ref Vertices[v + k];
@@ -54,8 +57,10 @@ namespace Anim2D
             var first = members[0];
             lock (first.Blocks)    // batch workers may ask for the same block at once
             {
-                foreach (var b in first.Blocks)
+                var s57 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(first.Blocks);
+                for (int i57 = 0; i57 < s57.Length; i57++)
                 {
+                    var b = s57[i57];
                     if (b.Members.Length != members.Count) continue;
                     bool same = true;
                     for (int k = 1; k < members.Count && same; k++) same = ReferenceEquals(b.Members[k], members[k]);

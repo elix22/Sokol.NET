@@ -53,6 +53,23 @@ public class StaticBlockTests
         Assert.True(list.VertexCount > 0);
     }
 
+    static float WorldArea(DrawList list)
+    {
+        float a = 0;
+        var v = list.Vertices; var ix = list.Indices;
+        foreach (var r in list.Runs)
+        {
+            if (r.Block != null) continue;
+            for (int i = 0; i < r.IndexCount; i += 3)
+            {
+                var p = v[r.VertexStart + ix[r.IndexStart + i]]; var q = v[r.VertexStart + ix[r.IndexStart + i + 1]]; var w = v[r.VertexStart + ix[r.IndexStart + i + 2]];
+                if ((p.Light >> 24) < 255 || (q.Light >> 24) < 255 || (w.Light >> 24) < 255) continue;
+                a += MathF.Abs((q.X - p.X) * (w.Y - p.Y) - (w.X - p.X) * (q.Y - p.Y)) / 2;
+            }
+        }
+        return a;
+    }
+
     static float BlockArea(DrawList list)
     {
         float a = 0;
@@ -109,9 +126,15 @@ public class StaticBlockTests
         Assert.Equal(20 * 20, BlockArea(list), 2f);
         var first = list.Runs[0].Block;
         s.FindBone("window")!.Pose.X = 10; s.UpdateWorldTransform(); list.Clear(); list.Add(s);
-        Assert.True(list.ClippedTriangles > 0);                               // the window moved over the wall: cut again
-        Assert.NotSame(first, list.Runs[0].Block);
-        Assert.Equal(20 * 20, BlockArea(list), 2f);
+        // the window moved over the wall: no second cut is kept - the wall is clipped where it is drawn
+        Assert.True(list.ClippedTriangles > 0);
+        Assert.Null(list.Runs[0].Block);
+        Assert.Equal(20 * 20, WorldArea(list), 2f);
+        // moving on every frame costs no garbage
+        for (int i = 0; i < 5; i++) { s.FindBone("window")!.Pose.X = 10 + i; s.UpdateWorldTransform(); list.Clear(); list.Add(s); }
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++) { s.FindBone("window")!.Pose.X = 15 + i * 0.1f; s.UpdateWorldTransform(); list.Clear(); list.Add(s); }
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
         // world-space truth: the same cut the usual path makes
         var plain = new DrawList { PixelsPerUnit = 2 };
         plain.Add(s);

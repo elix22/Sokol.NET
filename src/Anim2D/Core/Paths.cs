@@ -117,7 +117,7 @@ namespace Anim2D
         }
 
         public override ConstraintData DataBase => Data;
-        public override IEnumerable<Bone> Constrained => Bones;
+        public override IReadOnlyList<Bone> Constrained => Bones;
 
         public override void SetToSetupPose()
         {

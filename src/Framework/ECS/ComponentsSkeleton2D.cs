@@ -9,6 +9,9 @@ namespace GameEditor.Framework.ECS.Components
     /// plays <see cref="Animation"/>; a script changes the animation, speed and skin, or reaches the character through
     /// <see cref="Instance"/> (tracks, constraints, physics). Moving the entity moves its physics bones' lag with it.
     /// </summary>
+    /// <summary>How a 2D skeleton turns in a 3D scene: with its entity (Off), square on to the camera (Full), or to the camera while staying upright (Y).</summary>
+    public enum Skeleton2DBillboard : byte { Off, Full, Y }
+
     public struct Skeleton2DRenderer
     {
         /// <summary>100 skeleton units are one world unit, as 100 pixels of a sprite are.</summary>
@@ -29,6 +32,11 @@ namespace GameEditor.Framework.ECS.Components
         public bool Visible;
         /// <summary>Skeleton units per world unit.</summary>
         public float PixelsPerUnit;
+        /// <summary>
+        /// In a 3D scene: Off - the entity's XY plane, turned as the entity is; Full - facing the camera square on; Y - facing
+        /// the camera while staying upright (a character standing on the ground). The entity's position and scale are kept.
+        /// </summary>
+        public Skeleton2DBillboard Billboard;
 
         // ── Set while the scene runs; not saved ──
         /// <summary>The character on screen, made when its file has been read.</summary>

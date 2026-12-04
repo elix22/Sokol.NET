@@ -53,7 +53,7 @@ namespace Anim2D
         }
 
         public override ConstraintData DataBase => Data;
-        public override IEnumerable<Bone> Constrained => _bones;
+        public override IReadOnlyList<Bone> Constrained => _bones;
 
         public override void SetToSetupPose() { Time = Data.Time; Mix = Data.Mix; }
 
@@ -90,8 +90,10 @@ namespace Anim2D
             // lent to the animated pose for the call and the animated pose is put back after.
             Span<BonePose> saved = _bones.Length <= 64 ? stackalloc BonePose[_bones.Length] : new BonePose[_bones.Length];
             for (int i = 0; i < _bones.Length; i++) { saved[i] = _bones[i].Pose; _bones[i].Pose = _bones[i].Applied; }
-            foreach (var t in Data.Animation.Timelines)
+            var s93 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(Data.Animation.Timelines);
+            for (int i93 = 0; i93 < s93.Length; i93++)
             {
+                var t = s93[i93];
                 if (t is EventTimeline or PhysicsResetTimeline) continue;
                 if (t is ConstraintTimeline ct && skeleton.ConstraintAt(ct.ConstraintIndex) == this) continue;
                 t.Apply(skeleton, time, Mix, mode);

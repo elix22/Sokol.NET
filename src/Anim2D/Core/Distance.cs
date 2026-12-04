@@ -39,7 +39,8 @@ namespace Anim2D
         }
 
         public override ConstraintData DataBase => Data;
-        public override IEnumerable<Bone> Constrained { get { yield return Bone; } }
+        Bone[]? _constrained;
+        public override IReadOnlyList<Bone> Constrained => _constrained ??= new[] { Bone };
         public override void SetToSetupPose() { Distance = Data.Distance; Mix = Data.Mix; }
 
         public override void Apply(SkeletonInstance skeleton)

@@ -154,17 +154,30 @@ namespace Anim2D.Render
         }
 
         /// <summary>Starts a batch drawn with <paramref name="viewProjection"/> (world units to clip space).</summary>
-        public void Begin(in Matrix4x4 viewProjection)
+        public void Begin(in Matrix4x4 viewProjection) => Begin(viewProjection, SApp.sapp_widthf(), SApp.sapp_heightf());
+
+        /// <summary>
+        /// Starts a batch drawn through <paramref name="viewProjection"/> into a viewport of this many pixels (the window's
+        /// by default): shape detail is sized for it. In a 3D scene pass <c>model * view * projection</c> (see
+        /// <see cref="Placement"/>); with a perspective projection detail follows each part's distance.
+        /// </summary>
+        public void Begin(in Matrix4x4 viewProjection, float viewportWidth, float viewportHeight)
         {
             if (_inBatch) throw new InvalidOperationException("Begin called twice without End");
             _inBatch = true;
             _viewProj = viewProjection;
             _list.Clear();
-            // Screen pixels per world unit, for vector shapes' curve detail and smooth edges (x axis of the view).
+            // Screen pixels per world unit, for vector shapes' curve detail and smooth edges (x axis of the view); a
+            // perspective view (a skeleton in a 3D scene) has them measured at each bone instead.
             float sx = MathF.Sqrt(viewProjection.M11 * viewProjection.M11 + viewProjection.M12 * viewProjection.M12);
-            _list.PixelsPerUnit = MathF.Max(sx * SApp.sapp_widthf() * 0.5f, 1e-3f);
+            _list.PixelsPerUnit = MathF.Max(sx * viewportWidth * 0.5f, 1e-3f);
+            _list.SetProjection(viewProjection, viewportWidth * 0.5f, viewportHeight * 0.5f);
+            // perspective: w varies over the skeleton's plane, or is the same everywhere but not 1 (its plane square on to the
+            // camera, w its distance); an orthographic view keeps w = 1
+            bool perspective = viewProjection.M14 != 0 || viewProjection.M24 != 0 || MathF.Abs(viewProjection.M44 - 1) > 1e-6f;
+            if (perspective) PerspectiveView(viewProjection);
             // What the view shows, in world units (clip space -1..1 back through the view): off-screen attachments are skipped.
-            if (Matrix4x4.Invert(viewProjection, out var inv))
+            else if (Matrix4x4.Invert(viewProjection, out var inv))
             {
                 var a = Vector4.Transform(new Vector4(-1, -1, 0, 1), inv); var b = Vector4.Transform(new Vector4(1, 1, 0, 1), inv);
                 var c = Vector4.Transform(new Vector4(-1, 1, 0, 1), inv); var d = Vector4.Transform(new Vector4(1, -1, 0, 1), inv);
@@ -179,6 +192,31 @@ namespace Anim2D.Render
                 sg_destroy_buffer(_vbuf); sg_destroy_buffer(_ibuf);
                 MakeBuffers();
             }
+        }
+
+        /// <summary>
+        /// A perspective view: what the skeleton's plane (z = 0) shows is where the rays through the screen's corners meet
+        /// it. A plane seen edge-on or from behind (a ray that misses it in front of the eye): nothing is culled.
+        /// </summary>
+        void PerspectiveView(in Matrix4x4 viewProjection)
+        {
+            if (!Matrix4x4.Invert(viewProjection, out var inv)) { _list.ClearView(); return; }
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+            for (int k = 0; k < 4; k++)
+            {
+                float nx = (k & 1) == 0 ? -1 : 1, ny = (k & 2) == 0 ? -1 : 1;
+                var a = Vector4.Transform(new Vector4(nx, ny, 0, 1), inv); var b = Vector4.Transform(new Vector4(nx, ny, 0.5f, 1), inv);
+                if (MathF.Abs(a.W) < 1e-9f || MathF.Abs(b.W) < 1e-9f) { _list.ClearView(); return; }
+                var p = new Vector3(a.X, a.Y, a.Z) / a.W; var q = new Vector3(b.X, b.Y, b.Z) / b.W;
+                float dz = q.Z - p.Z;
+                if (MathF.Abs(dz) < 1e-9f) { _list.ClearView(); return; }
+                var hit = p + (q - p) * (-p.Z / dz);
+                // in front of the eye?
+                if (Vector4.Transform(new Vector4(hit.X, hit.Y, 0, 1), viewProjection).W <= 0) { _list.ClearView(); return; }
+                x0 = MathF.Min(x0, hit.X); x1 = MathF.Max(x1, hit.X); y0 = MathF.Min(y0, hit.Y); y1 = MathF.Max(y1, hit.Y);
+            }
+            float mx = (x1 - x0) * 0.02f, my = (y1 - y0) * 0.02f;      // the smooth edges reach a little out
+            _list.SetView(x0 - mx, y0 - my, x1 + mx, y1 + my);
         }
 
         /// <summary>Adds a skeleton to the batch. Its world transforms must be up to date.</summary>
@@ -227,8 +265,10 @@ namespace Anim2D.Render
             var vp = _viewProj;
             sg_pipeline current = default;
             bool viewOnly = false;      // the uniforms hold the plain view (not a block's transform with it)
-            foreach (var run in _list.Runs)
+            var runs = _list.RunSpan;
+            for (int ri = 0; ri < runs.Length; ri++)
             {
+                ref readonly var run = ref runs[ri];
                 var pip = Pipeline(run.Blend, DepthTest);
                 if (pip.id != current.id) { sg_apply_pipeline(pip); current = pip; viewOnly = false; }
                 if (run.Block is { } block)
@@ -292,8 +332,8 @@ namespace Anim2D.Render
         static void FreeStale(long frame)
         {
             Stale.Clear();
-            foreach (var b in LiveBlocks) if (frame - b.LastDrawn > StaleFrames) Stale.Add(b);
-            foreach (var b in Stale) Free(b);
+            for (int i = 0; i < LiveBlocks.Count; i++) if (frame - LiveBlocks[i].LastDrawn > StaleFrames) Stale.Add(LiveBlocks[i]);
+            for (int i = 0; i < Stale.Count; i++) Free(Stale[i]);
         }
 
         static void Free(StaticBlock b)

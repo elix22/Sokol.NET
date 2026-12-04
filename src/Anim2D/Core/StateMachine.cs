@@ -159,6 +159,10 @@ namespace Anim2D
 
         sealed class Value { public ValueKind Kind; public float Number; public bool Boolean, Triggered; }
         readonly Dictionary<string, Value> _values = new(StringComparer.Ordinal);
+        // the same values as a list (made with the machine; none are added later), walked each update with an index
+        readonly List<Value> _valueList = new();
+        // the transitions ready to be taken, found anew each update (one list, reused)
+        readonly List<TransitionData> _ready = new();
 
         sealed class LayerState
         {
@@ -198,19 +202,26 @@ namespace Anim2D
         {
             Skeleton = skeleton; Data = data;
             _random = new Random(seed);
-            foreach (var v in data.Values) _values[v.Name] = new Value { Kind = v.Kind, Number = v.Number, Boolean = v.Boolean };
+            for (int i = 0; i < data.Values.Count; i++) { var v = data.Values[i]; _values[v.Name] = new Value { Kind = v.Kind, Number = v.Number, Boolean = v.Boolean }; }
             // Conditions may test "@width" / "@height" (set by the game, SetViewSize) or a bone or slot property
             // ("@bone.head.rotation", "@slot.ring.alpha"): each becomes a number value read once per update.
-            foreach (var layer in data.Layers)
-                foreach (var st in layer.States)
-                    foreach (var t in st.Transitions)
-                        foreach (var c in t.Conditions)
+            for (int li = 0; li < data.Layers.Count; li++)
+                for (int si = 0; si < data.Layers[li].States.Count; si++)
+                {
+                    var transitions = data.Layers[li].States[si].Transitions;
+                    for (int ti = 0; ti < transitions.Count; ti++)
+                        for (int ci = 0; ci < transitions[ti].Conditions.Count; ci++)
+                        {
+                            var c = transitions[ti].Conditions[ci];
                             if (c.Value.StartsWith('@') && !_values.ContainsKey(c.Value) && Property(c.Value) is { } get)
                             {
                                 var v = new Value { Kind = ValueKind.Number };
                                 _values[c.Value] = v;
                                 _properties.Add((v, get));
                             }
+                        }
+                }
+            _valueList.AddRange(_values.Values);
             _layers = new LayerState[data.Layers.Count];
             for (int i = 0; i < _layers.Length; i++) _layers[i] = new LayerState();
             skeleton.Tracks.EventFired += (_, e) => Events.Add(e.Data.Name);
@@ -265,13 +276,15 @@ namespace Anim2D
                 }
             }
             _started = true;
-            foreach (var v in _values.Values) v.Triggered = false;
+            var values = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_valueList);
+            for (int i = 0; i < values.Length; i++) values[i].Triggered = false;
 
             // Blend weights come from the values alone: set before the tracks are applied.
             for (int l = 0; l < _layers.Length; l++) SetBlendWeights(l, Data.Layers[l].States[_layers[l].Current]);
             Skeleton.Animate(delta);
             BubbleNestedEvents();
-            foreach (var j in Data.Joysticks) ApplyJoystick(j);
+            var s286 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(Data.Joysticks);
+            for (int i286 = 0; i286 < s286.Length; i286++) { var j = s286[i286]; ApplyJoystick(j); }
             Bound?.Apply(delta);
             if (world) Skeleton.UpdateWorldTransform();
             for (int l = 0; l < _layers.Length; l++)
@@ -287,26 +300,31 @@ namespace Anim2D
         {
             if (ls.Current < 0) return null;
             if (ls.Transition is { Interruptible: false } && ls.TransitionLeft > 0) return null;
-            List<TransitionData>? ready = null;
+            var ready = _ready;
+            ready.Clear();
             bool weighted = false;
             void Consider(StateData from, bool fromAny)
             {
-                foreach (var t in from.Transitions)
+                var s307 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(from.Transitions);
+                for (int i307 = 0; i307 < s307.Length; i307++)
                 {
+                    var t = s307[i307];
                     if (!t.Enabled || (fromAny && t.To == ls.Current)) continue;
                     if (!ExitTimeReached(from, t, ls, fromAny) || !ConditionsHold(t)) continue;
-                    (ready ??= new()).Add(t);
+                    ready.Add(t);
                     if (t.Weight != 1) weighted = true;
                 }
             }
             Consider(layer.States[ls.Current], false);
             if (layer.Any is int any && any >= 0 && any != ls.Current) Consider(layer.States[any], true);
-            if (ready == null) return null;
+            if (ready.Count == 0) return null;
             if (!weighted || ready.Count == 1) return ready[0];
             float total = 0;
-            foreach (var t in ready) total += MathF.Max(0, t.Weight);
+            var s320 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(ready);
+            for (int i320 = 0; i320 < s320.Length; i320++) { var t = s320[i320]; total += MathF.Max(0, t.Weight); }
             float pick = (float)_random.NextDouble() * total;
-            foreach (var t in ready) { pick -= MathF.Max(0, t.Weight); if (pick <= 0) return t; }
+            var s322 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(ready);
+            for (int i322 = 0; i322 < s322.Length; i322++) { var t = s322[i322]; { pick -= MathF.Max(0, t.Weight); if (pick <= 0) return t; } }
             return ready[^1];
         }
 
@@ -320,8 +338,10 @@ namespace Anim2D
 
         bool ConditionsHold(TransitionData t)
         {
-            foreach (var c in t.Conditions)
+            var s336 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(t.Conditions);
+            for (int i336 = 0; i336 < s336.Length; i336++)
             {
+                var c = s336[i336];
                 if (!_values.TryGetValue(c.Value, out var v)) return false;
                 bool ok = c.Op switch
                 {
@@ -346,7 +366,8 @@ namespace Anim2D
             var from = layer.States[ls.Current];
             var to = layer.States[t.To];
             // A trigger is used up by the transition it starts (it cannot start a second one in the same update).
-            foreach (var c in t.Conditions) if (c.Op == ConditionOp.Triggered && _values.TryGetValue(c.Value, out var tv)) tv.Triggered = false;
+            var s362 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(t.Conditions);
+            for (int i362 = 0; i362 < s362.Length; i362++) { var c = s362[i362]; if (c.Op == ConditionOp.Triggered && _values.TryGetValue(c.Value, out var tv)) tv.Triggered = false; }
             Run(from.OnExit);
             Run(t.Actions);
             ls.Previous = ls.Current;
@@ -384,7 +405,10 @@ namespace Anim2D
 
         void Run(List<ActionData> actions)
         {
-            foreach (var a in actions)
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(actions);
+            for (int ai = 0; ai < span.Length; ai++)
+            {
+                var a = span[ai];
                 switch (a.Kind)
                 {
                     case ActionKind.SetNumber: SetNumber(a.Name, a.Number); break;
@@ -393,6 +417,7 @@ namespace Anim2D
                     case ActionKind.Event: (_inPointer ? _pointerEvents : Events).Add(a.Name); break;
                     case ActionKind.MoveBoneToPointer: MoveBone(a.Name); break;
                 }
+            }
         }
 
         // ── Pointers ──
@@ -435,8 +460,10 @@ namespace Anim2D
             {
                 Pass(_captureFingers[finger], hit, phase, x, y, button, capture: true, commit: true);
                 if (hit != null)
-                    foreach (var l in Data.Listeners)
+                    for (int i455 = 0; i455 < Data.Listeners.Count; i455++)
+                    { var l = Data.Listeners[i455];
                         if (l.Capture && l.Blocks && l.Target == hit && (l.Button == PointerButton.Any || l.Button == button)) { captured = true; break; }
+                    }
             }
             // The machines of nested parts (each copy of a repeated part too) hear it next; one that blocks it keeps it
             // from this machine's own shapes.
@@ -448,11 +475,12 @@ namespace Anim2D
             // The answer is about what is under the pointer now: blocked when a listener of that shape blocks, else a hit
             // when there is a shape at all (leaving another shape does not block this one).
             if (at == null) return nested;
-            foreach (var l in Data.Listeners) if (l.Target == at && l.Blocks) return PointerResult.Blocked;
+            var s468 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(Data.Listeners);
+            for (int i468 = 0; i468 < s468.Length; i468++) { var l = s468[i468]; if (l.Target == at && l.Blocks) return PointerResult.Blocked; }
             return PointerResult.Hit;
         }
 
-        bool HasCapture() { foreach (var l in Data.Listeners) if (l.Capture) return true; return false; }
+        bool HasCapture() { for (int i472 = 0; i472 < Data.Listeners.Count; i472++) { var l = Data.Listeners[i472]; if (l.Capture) return true; } return false; }
 
         /// <summary>One phase: the listener kinds this pointer sets off, run for the listeners of that phase and button.</summary>
         void Pass(Finger f, string? at, PointerPhase phase, float x, float y, PointerButton button, bool capture, bool commit)
@@ -465,9 +493,13 @@ namespace Anim2D
                 if (target == null) return;
                 bool buttoned = kind is not (ListenerKind.Enter or ListenerKind.Exit or ListenerKind.Move);
                 _inPointer = true;
-                foreach (var l in Data.Listeners)
+                var listeners = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(Data.Listeners);
+                for (int li = 0; li < listeners.Length; li++)
+                {
+                    var l = listeners[li];
                     if (l.Kind == kind && l.Target == target && l.Capture == capture && (!buttoned || l.Button == PointerButton.Any || l.Button == button))
                         Run(l.Actions);
+                }
                 _inPointer = false;
             }
             if (at != hover) { Fire(hover, ListenerKind.Exit); Fire(at, ListenerKind.Enter); hover = at; }
@@ -517,14 +549,16 @@ namespace Anim2D
         /// <summary>Events of nested parts' machines, reported as "slot/event", or "slot/item/event" for a repeated part.</summary>
         void BubbleNestedEvents()
         {
-            foreach (var slot in Skeleton.Slots)
+            var s541 = Skeleton.Slots.AsSpan();
+            for (int i541 = 0; i541 < s541.Length; i541++)
             {
+                var slot = s541[i541];
                 if (slot.Repeating)
                 {
                     for (int k = 0; k < slot.Repeats.Count; k++)
-                        if (slot.Repeats[k].Machine is { Events.Count: > 0 } m) foreach (var e in m.Events) Events.Add($"{slot.Data.Name}/{k}/{e}");
+                        if (slot.Repeats[k].Machine is { Events.Count: > 0 } m) for (int i546 = 0; i546 < m.Events.Count; i546++) { var e = m.Events[i546]; Events.Add($"{slot.Data.Name}/{k}/{e}"); }
                 }
-                else if (slot.Part?.Machine is { Events.Count: > 0 } m) foreach (var e in m.Events) Events.Add($"{slot.Data.Name}/{e}");
+                else if (slot.Part?.Machine is { Events.Count: > 0 } m) for (int i548 = 0; i548 < m.Events.Count; i548++) { var e = m.Events[i548]; Events.Add($"{slot.Data.Name}/{e}"); }
             }
         }
 
@@ -598,7 +632,8 @@ namespace Anim2D
             {
                 if (a == null || a.Duration <= 0) return;
                 float f = (Math.Clamp(GetNumber(value), j.Min, j.Max) - j.Min) / MathF.Max(j.Max - j.Min, 1e-6f);
-                foreach (var t in a.Timelines) if (t is not EventTimeline) t.Apply(Skeleton, f * a.Duration, 1f, MixMode.Replace);
+                var s622 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(a.Timelines);
+                for (int i622 = 0; i622 < s622.Length; i622++) { var t = s622[i622]; if (t is not EventTimeline) t.Apply(Skeleton, f * a.Duration, 1f, MixMode.Replace); }
             }
             Show(j.XAnimation, j.XValue);
             Show(j.YAnimation, j.YValue);
@@ -620,7 +655,8 @@ namespace Anim2D
                         return false;
                 }
             }
-            foreach (var v in _values.Values) if (v.Triggered) return false;
+            var values = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_valueList);
+            for (int i = 0; i < values.Length; i++) if (values[i].Triggered) return false;
             return Data.Joysticks.Count == 0;
         }
     }

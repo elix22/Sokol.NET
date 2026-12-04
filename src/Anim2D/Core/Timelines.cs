@@ -73,6 +73,10 @@ namespace Anim2D
         /// <summary>Property ids this timeline writes (kind in the high 32 bits, target index in the low).</summary>
         public abstract IEnumerable<long> PropertyIds { get; }
 
+        long[]? _idArray;
+        /// <summary><see cref="PropertyIds"/> as an array, made once: for loops that run every frame (no iterator, no garbage).</summary>
+        public long[] PropertyIdArray => _idArray ??= System.Linq.Enumerable.ToArray(PropertyIds);
+
         /// <summary>True for timelines whose value jumps between keys (attachments, draw order, events, inherit switches).</summary>
         public virtual bool Discrete => false;
 

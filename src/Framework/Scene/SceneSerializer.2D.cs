@@ -110,14 +110,14 @@ namespace GameEditor.Framework.Scene
             world.AddComponent(e, a);
         }
 
-        // {"File":"Skeletons/pip.rigb","Anim":"idle","Skin":"","Loop":true,"Speed":1,"Color":[1,1,1,1],"Layer":0,"Order":0,"Vis":true,"PPU":100}
+        // {"File":"Skeletons/pip.rigb","Anim":"idle","Skin":"","Loop":true,"Speed":1,"Color":[1,1,1,1],"Layer":0,"Order":0,"Vis":true,"PPU":100,"Bill":0}
         private static string? WriteSkeleton2D(ECSWorld world, Frent.Entity e)
         {
             if (!world.TryGetComponent<Skeleton2DRenderer>(e, out var s)) return null;
             return "{\"File\":\"" + Esc(s.Skeleton ?? "") + "\",\"Anim\":\"" + Esc(s.Animation ?? "") + "\",\"Skin\":\"" + Esc(s.Skin ?? "")
                  + "\",\"Loop\":" + (s.Loop ? "true" : "false") + ",\"Speed\":" + F(s.Speed) + ",\"Color\":" + Four(s.Color)
                  + ",\"Layer\":" + s.Layer + ",\"Order\":" + s.Order + ",\"Vis\":" + (s.Visible ? "true" : "false")
-                 + ",\"PPU\":" + F(s.PixelsPerUnit) + "}";
+                 + ",\"PPU\":" + F(s.PixelsPerUnit) + ",\"Bill\":" + (int)s.Billboard + "}";
         }
 
         private static void ReadSkeleton2D(ECSWorld world, Frent.Entity e, JsonElement el, Func<int, Frent.Entity> resolve)
@@ -134,6 +134,7 @@ namespace GameEditor.Framework.Scene
             if (el.TryGetProperty("Vis", out var vis) && vis.ValueKind is JsonValueKind.True or JsonValueKind.False) s.Visible = vis.GetBoolean();
             s.PixelsPerUnit = Number(el, "PPU", s.PixelsPerUnit);
             if (s.PixelsPerUnit <= 0) s.PixelsPerUnit = Skeleton2DRenderer.DefaultPixelsPerUnit;
+            s.Billboard = (Skeleton2DBillboard)Math.Clamp((int)Number(el, "Bill", 0), 0, 2);
             world.AddComponent(e, s);
         }
 

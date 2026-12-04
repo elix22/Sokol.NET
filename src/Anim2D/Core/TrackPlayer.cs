@@ -56,17 +56,17 @@ namespace Anim2D
         public float FrameRate;
 
         /// <summary>Limits the entry to the named bones (and, with <paramref name="withChildren"/>, everything under them).</summary>
-        public TrackEntry SetBoneMask(SkeletonData data, IEnumerable<string> bones, bool withChildren = true)
+        public TrackEntry SetBoneMask(SkeletonData data, IReadOnlyList<string> bones, bool withChildren = true)
         {
             var mask = new bool[data.Bones.Count];
-            foreach (var name in bones)
+            for (int i = 0; i < bones.Count; i++)
             {
-                var b = data.FindBone(name) ?? throw new ArgumentException("no bone named " + name);
+                var b = data.FindBone(bones[i]) ?? throw new ArgumentException("no bone named " + bones[i]);
                 mask[b.Index] = true;
             }
             if (withChildren)
-                foreach (var b in data.Bones)   // parents come first, so one pass reaches every descendant
-                    if (b.Parent != null && mask[b.Parent.Index]) mask[b.Index] = true;
+                for (int i = 0; i < data.Bones.Count; i++)   // parents come first, so one pass reaches every descendant
+                    if (data.Bones[i].Parent is { } parent && mask[parent.Index]) mask[i] = true;
             BoneMask = mask;
             return this;
         }
@@ -173,6 +173,8 @@ namespace Anim2D
         bool _draining;
 
         readonly HashSet<long> _touchedLast = new(), _touchedNow = new();
+        // the same ids as lists, walked with an index (the sets answer "is it in")
+        readonly List<long> _lastList = new(), _nowList = new();
         readonly List<AnimEvent> _events = new();
 
         public TrackPlayer(MixTable? mixes = null) { Mixes = mixes ?? new MixTable(); }
@@ -345,14 +347,18 @@ namespace Anim2D
         {
             // Properties keyed now or last frame start from the setup pose; properties no animation touches are
             // left to game code.
-            _touchedNow.Clear();
-            foreach (var e in _tracks)
-                for (var f = e; f != null; f = f.MixingFrom)
-                    if (f.Delay <= 0f) foreach (var id in f.Animation.PropertyIdList) if (f.Allows(skeleton, id)) _touchedNow.Add(id);
-            foreach (var id in _touchedLast) ResetToSetup(skeleton, id);
-            foreach (var id in _touchedNow) if (!_touchedLast.Contains(id)) ResetToSetup(skeleton, id);
-            _touchedLast.Clear();
-            foreach (var id in _touchedNow) _touchedLast.Add(id);
+            _touchedNow.Clear(); _nowList.Clear();
+            for (int t = 0; t < _tracks.Count; t++)
+                for (var f = _tracks[t]; f != null; f = f.MixingFrom)
+                {
+                    if (f.Delay > 0f) continue;
+                    var ids = f.Animation.PropertyIdList;
+                    for (int k = 0; k < ids.Length; k++) if (f.Allows(skeleton, ids[k]) && _touchedNow.Add(ids[k])) _nowList.Add(ids[k]);
+                }
+            for (int k = 0; k < _lastList.Count; k++) ResetToSetup(skeleton, _lastList[k]);
+            for (int k = 0; k < _nowList.Count; k++) if (!_touchedLast.Contains(_nowList[k])) ResetToSetup(skeleton, _nowList[k]);
+            _touchedLast.Clear(); _lastList.Clear();
+            for (int k = 0; k < _nowList.Count; k++) { _touchedLast.Add(_nowList[k]); _lastList.Add(_nowList[k]); }
 
             for (int i = 0; i < _tracks.Count; i++)
             {
@@ -412,7 +418,8 @@ namespace Anim2D
 
         static bool AllowedByMask(SkeletonInstance s, TrackEntry e, Timeline tl)
         {
-            foreach (var id in tl.PropertyIds) if (!e.Allows(s, id)) return false;
+            var ids = tl.PropertyIdArray;
+            for (int i = 0; i < ids.Length; i++) if (!e.Allows(s, ids[i])) return false;
             return true;
         }
 
@@ -425,7 +432,8 @@ namespace Anim2D
 
         static bool SharedWith(Timeline tl, AnimationData other)
         {
-            foreach (var id in tl.PropertyIds) if (other.Keys(id)) return true;
+            var ids = tl.PropertyIdArray;
+            for (int i = 0; i < ids.Length; i++) if (other.Keys(ids[i])) return true;
             return false;
         }
 
@@ -445,7 +453,8 @@ namespace Anim2D
 
             float len = e.AnimationLength;
             EventTimeline? et = null;
-            foreach (var tl in e.Animation.Timelines) if (tl is EventTimeline x) { et = x; break; }
+            var tls = e.Animation.Timelines;
+            for (int i = 0; i < tls.Count; i++) if (tls[i] is EventTimeline x) { et = x; break; }
 
             if (len <= 0f) { if (first && et != null) { _events.Clear(); et.Collect(0, 0, true, false, _events); PostEvents(e); } return; }
 
@@ -475,20 +484,21 @@ namespace Anim2D
             {
                 // Played backwards: local time a..b maps to end-b..end-a, events in descending order.
                 float hi = e.AnimationEnd - a, lo = e.AnimationEnd - b;
-                foreach (var ev in CollectDescending(et, lo, hi, includeStart)) _events.Add(ev);
+                CollectDescending(et, lo, hi, includeStart, _events);
             }
         }
 
-        static IEnumerable<AnimEvent> CollectDescending(EventTimeline et, float lo, float hi, bool includeHi)
+        /// <summary>The events in lo..hi (hi too when asked), latest first, added to <paramref name="into"/>.</summary>
+        static void CollectDescending(EventTimeline et, float lo, float hi, bool includeHi, List<AnimEvent> into)
         {
             for (int i = et.Times.Length - 1; i >= 0; i--)
             {
                 float t = et.Times[i];
-                if (t >= lo && (t < hi || (includeHi && t == hi))) yield return et.Events[i];
+                if (t >= lo && (t < hi || (includeHi && t == hi))) into.Add(et.Events[i]);
             }
         }
 
-        void PostEvents(TrackEntry e) { foreach (var ev in _events) _queue.Add((Note.Event, e, ev)); }
+        void PostEvents(TrackEntry e) { for (int i = 0; i < _events.Count; i++) _queue.Add((Note.Event, e, _events[i])); }
 
         void Post(Note n, TrackEntry e)
         {

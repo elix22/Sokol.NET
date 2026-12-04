@@ -218,8 +218,10 @@ namespace Anim2D
             if (!fresh && last.frame == skeleton.Frame) return;
             float from = fresh ? -1f : last.time;
             bool fire = false;
-            foreach (float t in Times)
+            var s221 = Times.AsSpan();
+            for (int i221 = 0; i221 < s221.Length; i221++)
             {
+                var t = s221[i221];
                 if (time >= from) { if (t > from && t <= time) fire = true; }
                 else if (t > from || t <= time) fire = true;   // looped back to the start
             }

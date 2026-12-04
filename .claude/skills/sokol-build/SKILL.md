@@ -50,11 +50,22 @@ dotnet run --project examples/cube/cube.csproj                 # JIT dev loop
 dotnet build examples/cube/cube.csproj -c Release              # → examples/cube/bin/Release/net10.0/<Name>
 ```
 
-**Web (WASM)**
+**Web (WASM)**: prepare, then publish the project's `<Name>Web.csproj` (verified 2026-12-04 on anim2d_showcase):
 ```bash
-dotnet run --project tools/SokolApplicationBuilder -- --task build --architecture web --path examples/cube
-dotnet serve --directory examples/cube/bin/Release/net10.0/browser-wasm/AppBundle
+dotnet run --project tools/SokolApplicationBuilder -- --task prepare --architecture web --path /ABS/PATH/examples/cube
+cd examples/cube && dotnet publish cubeWeb.csproj -c Release   # → bin/Release/net10.0/browser-wasm/AppBundle
+cd bin/Release/net10.0/browser-wasm/AppBundle && python3 -m http.server 8731 --bind 127.0.0.1
+# or: dotnet serve --directory <AppBundle>   (needs `dotnet tool install -g dotnet-serve`)
 ```
+- ⛔ `--task build --architecture web` does NOT work: the legacy `WebBuildTask` (`WebAppBuilder.cs`) wants
+  `<project>/script/project_vars.sh`, which no example has ("project_vars.sh not found"). Use prepare + publish.
+- `prepare` compiles the shaders into `shaders/compiled/web`; after a shader change run it again before publishing.
+- Open `http://127.0.0.1:8731/index.html`. An app's test switches can go in the query string
+  (e.g. `index.html?ANIM2D_SCENE=12`), when the app reads them there.
+- Headless check: start Chrome with `--headless=new --remote-debugging-port=9333 --user-data-dir=<scratch dir>
+  --mute-audio`, open the page over CDP (`/json/new?<url>`, PUT), wait for the app to load, then
+  `Page.captureScreenshot`. Stop the server and Chrome when done.
+
 Stale page after a rebuild: `docs/Browser-Cache-Issues.md`. A C function returning a struct by value can't be
 P/Invoked from WASM (generated `*_internal` wrappers; `docs/C-Internal-Wrappers-Auto-Generation.md`).
 

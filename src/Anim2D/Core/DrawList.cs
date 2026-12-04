@@ -53,6 +53,8 @@ namespace Anim2D
         public ReadOnlySpan<DrawVertex> Vertices => _vertices.AsSpan(0, VertexCount);
         public ReadOnlySpan<ushort> Indices => _indices.AsSpan(0, IndexCount);
         public IReadOnlyList<DrawRun> Runs => _runs;
+        /// <summary>The runs as a span: walked with an index each frame (no enumerator, no garbage).</summary>
+        public ReadOnlySpan<DrawRun> RunSpan => System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_runs);
 
         public void Clear() { VertexCount = 0; IndexCount = 0; ClippedTriangles = 0; Culled = 0; StaticVertices = 0; _runs.Clear(); }
 
@@ -86,6 +88,38 @@ namespace Anim2D
         /// </summary>
         public float PixelsPerUnit = 1;
 
+        // A perspective view (a skeleton placed in a 3D scene): the skeleton's plane to clip space, and half the target's
+        // size in pixels. Detail is then measured where each bone is: near parts get more, far parts less.
+        bool _perspective;
+        float _m11, _m12, _m14, _m21, _m22, _m24, _m41, _m42, _m44, _halfW, _halfH;
+
+        /// <summary>
+        /// Sets the skeleton plane's projection to clip space (row vectors: clip = (x, y, 0, 1) · m) and half the target's
+        /// size in pixels. A perspective projection makes the shapes' detail follow each bone's distance; an orthographic one
+        /// leaves <see cref="PixelsPerUnit"/> in charge.
+        /// </summary>
+        public void SetProjection(in System.Numerics.Matrix4x4 m, float halfWidth, float halfHeight)
+        {
+            // w varying over the plane, or the same everywhere but not 1 (a plane square on to a perspective camera: w is its
+            // distance): pixels are measured through the divide
+            _perspective = m.M14 != 0 || m.M24 != 0 || MathF.Abs(m.M44 - 1) > 1e-6f;
+            _m11 = m.M11; _m12 = m.M12; _m14 = m.M14; _m21 = m.M21; _m22 = m.M22; _m24 = m.M24;
+            _m41 = m.M41; _m42 = m.M42; _m44 = m.M44; _halfW = halfWidth; _halfH = halfHeight;
+        }
+
+        /// <summary>Screen pixels per unit of the skeleton's plane at (x, y): the larger of its two axes, after the perspective divide.</summary>
+        float PixelsAt(float x, float y)
+        {
+            if (!_perspective) return PixelsPerUnit;
+            float w = x * _m14 + y * _m24 + _m44;
+            if (w <= 1e-5f) return 1e-3f;                           // behind the eye: the least detail
+            float cx = x * _m11 + y * _m21 + _m41, cy = x * _m12 + y * _m22 + _m42;
+            float iw = 1 / (w * w);
+            float ax = _halfW * (_m11 * w - cx * _m14) * iw, ay = _halfH * (_m12 * w - cy * _m14) * iw;
+            float bx = _halfW * (_m21 * w - cx * _m24) * iw, by = _halfH * (_m22 * w - cy * _m24) * iw;
+            return MathF.Max(MathF.Sqrt(ax * ax + ay * ay), MathF.Sqrt(bx * bx + by * by));
+        }
+
         // The visible part of the world (the renderer sets it from its view): attachments wholly outside it are skipped
         // before any vertex work. None set: everything is drawn.
         float _vx0, _vy0, _vx1, _vy1;
@@ -94,6 +128,12 @@ namespace Anim2D
         /// <summary>Only what overlaps this world rectangle is drawn (the renderer sets it from its view each batch).</summary>
         public void SetView(float x0, float y0, float x1, float y1) { _vx0 = x0; _vy0 = y0; _vx1 = x1; _vy1 = y1; _hasView = true; }
         public void ClearView() => _hasView = false;
+        /// <summary>The same projection as <paramref name="other"/> (<see cref="SetProjection"/>).</summary>
+        public void CopyProjection(DrawList other)
+        {
+            _perspective = other._perspective; _m11 = other._m11; _m12 = other._m12; _m14 = other._m14; _m21 = other._m21; _m22 = other._m22;
+            _m24 = other._m24; _m41 = other._m41; _m42 = other._m42; _m44 = other._m44; _halfW = other._halfW; _halfH = other._halfH;
+        }
         /// <summary>The same view as <paramref name="other"/> (or none).</summary>
         public void CopyView(DrawList other) { _vx0 = other._vx0; _vy0 = other._vy0; _vx1 = other._vx1; _vy1 = other._vy1; _hasView = other._hasView; }
 
@@ -103,8 +143,10 @@ namespace Anim2D
             StaticVertices += other.StaticVertices;
             if (other._runs.Count == 0) { Culled += other.Culled; return; }
             EnsureCapacity(VertexCount + other.VertexCount, IndexCount + other.IndexCount);
-            foreach (var src in other._runs)
+            var s146 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(other._runs);
+            for (int i146 = 0; i146 < s146.Length; i146++)
             {
+                var src = s146[i146];
                 if (src.Block != null)
                 {
                     var s = src; s.VertexStart = VertexCount; s.IndexStart = IndexCount;
@@ -175,8 +217,10 @@ namespace Anim2D
             int clipVerts = 0;
             bool clipInverse = false;
             float bx0 = float.MaxValue, by0 = float.MaxValue, bx1 = float.MinValue, by1 = float.MinValue;
-            foreach (var slot in skeleton.DrawOrder)
+            var s218 = skeleton.DrawOrder.AsSpan();
+            for (int i218 = 0; i218 < s218.Length; i218++)
             {
+                var slot = s218[i218];
                 if (!slot.Bone.Active || !skeleton.ShownBySolo(slot)) continue;
                 if (_seg.Count > 0 && slot.Attachment is not (null or ShapeAttachment)) FlushSegment(ref bx0, ref by0, ref bx1, ref by1);
                 if (slot.Attachment is ClipAttachment clip)
@@ -295,7 +339,7 @@ namespace Anim2D
                         }
                         _nestDepth++;
                         var tint = skeleton.Color * slot.Color;
-                        if (slot.Repeating) foreach (var p in slot.Repeats) { AddTinted(p.Skeleton, tint); Grow(p.Skeleton); }
+                        if (slot.Repeating) for (int i338 = 0; i338 < slot.Repeats.Count; i338++) { var p = slot.Repeats[i338]; { AddTinted(p.Skeleton, tint); Grow(p.Skeleton); } }
                         else { AddTinted(slot.Nested!, tint); Grow(slot.Nested!); }
                         void Grow(SkeletonInstance n)
                         {
@@ -383,10 +427,21 @@ namespace Anim2D
                 rx = ia * tx + ib * ty; ry = ic * tx + id * ty;
             }
             lock (shape.ClipCuts)
-                foreach (var c in shape.ClipCuts)
-                    if (c.Source == sm && c.Clip == clip && MathF.Abs(c.A - ra) < 1e-4f && MathF.Abs(c.B - rb) < 1e-4f && MathF.Abs(c.C - rc) < 1e-4f
+            {
+                bool cutBefore = false;
+                for (int i = 0; i < shape.ClipCuts.Count; i++)
+                {
+                    var c = shape.ClipCuts[i];
+                    if (c.Source != sm || c.Clip != clip) continue;
+                    if (MathF.Abs(c.A - ra) < 1e-4f && MathF.Abs(c.B - rb) < 1e-4f && MathF.Abs(c.C - rc) < 1e-4f
                         && MathF.Abs(c.D - rd) < 1e-4f && MathF.Abs(c.X - rx) < 1e-3f && MathF.Abs(c.Y - ry) < 1e-3f)
                         return c.Result;
+                    cutBefore = true;
+                }
+                // cut before in another place: the clip moves against the shape - no cut is kept, the shape is clipped where it
+                // is drawn (that path reuses its buffers)
+                if (cutBefore) return null;
+            }
             int n = clip.VertexCount;
             if (_localPoly.Length < n * 2) _localPoly = new float[n * 2];
             for (int i = 0; i < n; i++)
@@ -418,8 +473,8 @@ namespace Anim2D
                 {
                     _localClipper.ClipInterleaved(_inter.AsSpan(0, vc * stride), stride, indices.Slice(from, Math.Min(chunk, indices.Length - from)));
                     int baseV = _cutV.Count / stride;
-                    foreach (var f in _localClipper.InterleavedVertices) _cutV.Add(f);
-                    foreach (var i in _localClipper.Indices) _cutI.Add((ushort)(i + baseV));
+                    for (int i472 = 0; i472 < _localClipper.InterleavedVertices.Length; i472++) { var f = _localClipper.InterleavedVertices[i472]; _cutV.Add(f); }
+                    for (int i473 = 0; i473 < _localClipper.Indices.Length; i473++) { var i = _localClipper.Indices[i473]; _cutI.Add((ushort)(i + baseV)); }
                     ClippedTriangles += _localClipper.Indices.Length / 3;
                 }
                 result = _cutV.Count / stride > MaxVerticesPerRun ? null : VectorMesh.FromInterleaved(_cutV, stride, _cutI);
@@ -468,13 +523,13 @@ namespace Anim2D
         float Density(Bone bone)
         {
             float boneScale = MathF.Sqrt(MathF.Abs(bone.A * bone.D - bone.B * bone.C));
-            return MathF.Pow(2, MathF.Round(MathF.Log2(MathF.Max(boneScale * PixelsPerUnit, 1e-4f)) * 2) / 2);
+            return MathF.Pow(2, MathF.Round(MathF.Log2(MathF.Max(boneScale * PixelsAt(bone.WorldX, bone.WorldY), 1e-4f)) * 2) / 2);
         }
 
         static int Stamp(ReadOnlySpan<float> poly, bool inverse)
         {
             var h = new HashCode();
-            foreach (var f in poly) h.Add(f);
+            for (int i528 = 0; i528 < poly.Length; i528++) { var f = poly[i528]; h.Add(f); }
             h.Add(inverse);
             return h.ToHashCode();
         }
@@ -548,7 +603,7 @@ namespace Anim2D
         void AddShapeNow(ShapeAttachment shape, Bone bone, Rgba tint, SkeletonSlot slot, bool clipping)
         {
             float boneScale = MathF.Sqrt(MathF.Abs(bone.A * bone.D - bone.B * bone.C));
-            float ppu = MathF.Max(boneScale * PixelsPerUnit, 1e-4f);
+            float ppu = MathF.Max(boneScale * PixelsAt(bone.WorldX, bone.WorldY), 1e-4f);
             // one cache per density step of half an octave (a step's smooth edge stays within 0.7 .. 1 pixel)
             float bucket = MathF.Pow(2, MathF.Round(MathF.Log2(ppu) * 2) / 2);
             var mesh = shape.MeshFor(bucket);
@@ -586,8 +641,11 @@ namespace Anim2D
             var allIndices = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(mesh.Indices);
             if (!clipping)
             {
-                foreach (var (vs, vc, ist, ic) in mesh.Pieces)
+                var s640 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(mesh.Pieces);
+                for (int i640 = 0; i640 < s640.Length; i640++)
+                { var (vs, vc, ist, ic) = s640[i640];
                     AddTriangles(GradientRamps.Page, blend, _world.AsSpan(vs * 2, vc * 2), _uvs.AsSpan(vs * 2, vc * 2), allIndices.Slice(ist, ic), _vpacked.AsSpan(vs, vc), _dpacked.AsSpan(vs, vc));
+                }
                 return;
             }
             // Clipped: the clipper carries two numbers per vertex, so it runs three times on the same triangles (texture
@@ -598,8 +656,11 @@ namespace Anim2D
             if (_clipper.Drops(x0, y0, x1, y1)) return;
             if (_clipper.Keeps(x0, y0, x1, y1))
             {
-                foreach (var (vs, vc, ist, ic) in mesh.Pieces)
+                var s652 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(mesh.Pieces);
+                for (int i652 = 0; i652 < s652.Length; i652++)
+                { var (vs, vc, ist, ic) = s652[i652];
                     AddTriangles(GradientRamps.Page, blend, _world.AsSpan(vs * 2, vc * 2), _uvs.AsSpan(vs * 2, vc * 2), allIndices.Slice(ist, ic), _vpacked.AsSpan(vs, vc), _dpacked.AsSpan(vs, vc));
+                }
                 return;
             }
             // Clipped in one pass with everything a vertex carries: x, y, u, v, light r g b a, dark r a.
@@ -616,8 +677,10 @@ namespace Anim2D
             }
             // In chunks of triangles: the clipper gives each piece its own corners, so a big shape could outgrow one run.
             const int chunk = 3 * 4096;
-            foreach (var (vs, vc, ist, ic) in mesh.Pieces)
+            var s670 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(mesh.Pieces);
+            for (int i670 = 0; i670 < s670.Length; i670++)
             {
+                var (vs, vc, ist, ic) = s670[i670];
                 for (int from = 0; from < ic; from += chunk)
                 {
                     _clipper.ClipInterleaved(_inter.AsSpan(vs * stride, vc * stride), stride, allIndices.Slice(ist + from, Math.Min(chunk, ic - from)));

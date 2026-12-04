@@ -38,11 +38,11 @@ namespace Anim2D
         /// <summary>Data models: typed values a game sets and reads, bound to properties.</summary>
         public readonly List<DataModelData> DataModels = new();
 
-        public BoneData? FindBone(string name) { foreach (var b in Bones) if (b.Name == name) return b; return null; }
-        public SlotData? FindSlot(string name) { foreach (var s in Slots) if (s.Name == name) return s; return null; }
-        public SkinData? FindSkin(string name) { foreach (var s in Skins) if (s.Name == name) return s; return null; }
-        public EventData? FindEvent(string name) { foreach (var e in Events) if (e.Name == name) return e; return null; }
-        public AnimationData? FindAnimation(string name) { foreach (var a in Animations) if (a.Name == name) return a; return null; }
+        public BoneData? FindBone(string name) { for (int i41 = 0; i41 < Bones.Count; i41++) { var b = Bones[i41]; if (b.Name == name) return b; } return null; }
+        public SlotData? FindSlot(string name) { for (int i42 = 0; i42 < Slots.Count; i42++) { var s = Slots[i42]; if (s.Name == name) return s; } return null; }
+        public SkinData? FindSkin(string name) { for (int i43 = 0; i43 < Skins.Count; i43++) { var s = Skins[i43]; if (s.Name == name) return s; } return null; }
+        public EventData? FindEvent(string name) { for (int i44 = 0; i44 < Events.Count; i44++) { var e = Events[i44]; if (e.Name == name) return e; } return null; }
+        public AnimationData? FindAnimation(string name) { for (int i45 = 0; i45 < Animations.Count; i45++) { var a = Animations[i45]; if (a.Name == name) return a; } return null; }
     }
 
     public sealed class BoneData

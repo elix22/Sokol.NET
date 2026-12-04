@@ -137,8 +137,10 @@ namespace Anim2D
         {
             int used = 0;
             _minX = _minY = float.MaxValue; _maxX = _maxY = float.MinValue;
-            foreach (var slot in skeleton.Slots)
+            var s140 = skeleton.Slots.AsSpan();
+            for (int i140 = 0; i140 < s140.Length; i140++)
             {
+                var slot = s140[i140];
                 if (slot.Attachment is not HitShapeAttachment h || !slot.Bone.Active || !skeleton.ShownBySolo(slot)) continue;
                 float[] poly;
                 if (used < _polys.Count && _polys[used].poly.Length >= h.VertexCount * 2) poly = _polys[used].poly;
@@ -174,8 +176,10 @@ namespace Anim2D
         /// <summary>The first hit shape a line segment crosses; null when none.</summary>
         public (HitShapeAttachment shape, SkeletonSlot slot)? SegmentTest(float x1, float y1, float x2, float y2)
         {
-            foreach (var (shape, slot, poly, count) in _polys)
+            var s177 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_polys);
+            for (int i177 = 0; i177 < s177.Length; i177++)
             {
+                var (shape, slot, poly, count) = s177[i177];
                 for (int i = 0, j = count - 1; i < count; j = i++)
                     if (SegmentsCross(x1, y1, x2, y2, poly[j * 2], poly[j * 2 + 1], poly[i * 2], poly[i * 2 + 1])) return (shape, slot);
                 if (Contains(poly, count, x1, y1)) return (shape, slot);
@@ -257,7 +261,8 @@ namespace Anim2D
             _inverse = inverse;
             _convex = IsConvex(_outline);
             _ox0 = _oy0 = float.MaxValue; _ox1 = _oy1 = float.MinValue;
-            foreach (var q in _outline) { _ox0 = MathF.Min(_ox0, q.X); _oy0 = MathF.Min(_oy0, q.Y); _ox1 = MathF.Max(_ox1, q.X); _oy1 = MathF.Max(_oy1, q.Y); }
+            var s260 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_outline);
+            for (int i260 = 0; i260 < s260.Length; i260++) { var q = s260[i260]; { _ox0 = MathF.Min(_ox0, q.X); _oy0 = MathF.Min(_oy0, q.Y); _ox1 = MathF.Max(_ox1, q.X); _oy1 = MathF.Max(_oy1, q.Y); } }
             _hasInner = false;
             if (_convex)
             {
@@ -277,8 +282,10 @@ namespace Anim2D
             }
             if (inverse) pts = Outside(pts);
             EarClip(pts, _tris, _work);
-            foreach (var tri in _tris)
+            var s280 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_tris);
+            for (int i280 = 0; i280 < s280.Length; i280++)
             {
+                var tri = s280[i280];
                 float[] piece;
                 if (_spare.Count > 0) { piece = _spare[^1]; _spare.RemoveAt(_spare.Count - 1); } else piece = new float[6];
                 piece[0] = tri.a.X; piece[1] = tri.a.Y; piece[2] = tri.b.X; piece[3] = tri.b.Y; piece[4] = tri.c.X; piece[5] = tri.c.Y;
@@ -405,8 +412,10 @@ namespace Anim2D
                     if (n >= 3) Emit(n);
                     continue;
                 }
-                foreach (var piece in _pieces)
+                var s408 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_pieces);
+                for (int i408 = 0; i408 < s408.Length; i408++)
                 {
+                    var piece = s408[i408];
                     // polygon of (x, y, u, v) for this triangle
                     int n = 3;
                     for (int k = 0; k < 3; k++)
@@ -468,8 +477,10 @@ namespace Anim2D
                 // a non-convex or inverse outline: against each convex piece
                 if (_saveTri.Length < 3 * stride) _saveTri = new float[3 * stride];
                 Array.Copy(_ia, _saveTri, 3 * stride);
-                foreach (var piece in _pieces)
+                var s471 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_pieces);
+                for (int i471 = 0; i471 < s471.Length; i471++)
                 {
+                    var piece = s471[i471];
                     if (_ia.Length < 3 * stride) _ia = new float[3 * stride * 4];
                     Array.Copy(_saveTri, _ia, 3 * stride);
                     int n = 3;
@@ -582,8 +593,11 @@ namespace Anim2D
                     var a = v[(i + v.Count - 1) % v.Count]; var b = v[i]; var c = v[(i + 1) % v.Count];
                     if (Cross(a, b, c) <= 1e-9f) continue;              // reflex corner
                     bool empty = true;
-                    foreach (var p in v)
+                    var s585 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(v);
+                    for (int i585 = 0; i585 < s585.Length; i585++)
+                    { var p = s585[i585];
                         if (p != a && p != b && p != c && InTri(p, a, b, c)) { empty = false; break; }
+                    }
                     if (!empty) continue;
                     result.Add((a, b, c)); v.RemoveAt(i); clipped = true; break;
                 }

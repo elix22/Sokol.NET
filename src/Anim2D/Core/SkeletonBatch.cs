@@ -60,15 +60,19 @@ namespace Anim2D
         public void Draw(IReadOnlyList<SkeletonInstance> items, DrawList target, bool updateWorld = false)
         {
             _items = items; _draw = true; _world = updateWorld;
-            foreach (var l in _lists)
+            var s63 = _lists.AsSpan();
+            for (int i63 = 0; i63 < s63.Length; i63++)
             {
+                var l = s63[i63];
                 l.Clear();
                 l.PixelsPerUnit = target.PixelsPerUnit;
                 l.StaticShapes = target.StaticShapes;
+                l.CopyProjection(target);
                 l.CopyView(target);
             }
             Run();
-            foreach (var l in _lists) target.Append(l);
+            var s72 = _lists.AsSpan();
+            for (int i72 = 0; i72 < s72.Length; i72++) { var l = s72[i72]; target.Append(l); }
             SendNotes(items);
         }
 
@@ -82,7 +86,8 @@ namespace Anim2D
                 Interlocked.Exchange(ref _next, 0);
                 if (_threads.Length == 0) { Part(0); return; }
                 _done.Reset(_threads.Length);
-                foreach (var g in _go) g.Set();
+                var s86 = _go.AsSpan();
+                for (int i86 = 0; i86 < s86.Length; i86++) { var g = s86[i86]; g.Set(); }
                 Part(0);
                 _done.Wait();
             }
@@ -139,10 +144,13 @@ namespace Anim2D
             static void Send(SkeletonInstance s)
             {
                 s.Tracks.SendNotes();
-                foreach (var slot in s.Slots)
+                var s143 = s.Slots.AsSpan();
+                for (int i143 = 0; i143 < s143.Length; i143++)
                 {
+                    var slot = s143[i143];
                     if (slot.Part is { } p) Send(p.Skeleton);
-                    foreach (var r in slot.Repeats) Send(r.Skeleton);
+                    var s146 = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(slot.Repeats);
+                    for (int i146 = 0; i146 < s146.Length; i146++) { var r = s146[i146]; Send(r.Skeleton); }
                 }
             }
         }
@@ -150,9 +158,12 @@ namespace Anim2D
         public void Dispose()
         {
             _quit = true;
-            foreach (var g in _go) g.Set();
-            foreach (var t in _threads) t.Join();
-            foreach (var g in _go) g.Dispose();
+            var s154 = _go.AsSpan();
+            for (int i154 = 0; i154 < s154.Length; i154++) { var g = s154[i154]; g.Set(); }
+            var s155 = _threads.AsSpan();
+            for (int i155 = 0; i155 < s155.Length; i155++) { var t = s155[i155]; t.Join(); }
+            var s156 = _go.AsSpan();
+            for (int i156 = 0; i156 < s156.Length; i156++) { var g = s156[i156]; g.Dispose(); }
             _done.Dispose();
         }
     }

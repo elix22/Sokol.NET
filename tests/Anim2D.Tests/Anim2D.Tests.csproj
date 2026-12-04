@@ -19,6 +19,7 @@
     <Compile Include="../../src/Anim2D/Core/**/*.cs" Link="Anim2D/Core/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../src/Anim2D/Json/**/*.cs" Link="Anim2D/Json/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../src/Anim2D/Import/**/*.cs" Link="Anim2D/Import/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../src/Anim2D/Render/Placement.cs" Link="Anim2D/Render/Placement.cs" />
   </ItemGroup>
 
   <ItemGroup>
