@@ -39,7 +39,16 @@ namespace Anim2D
                 {
                     var knots = Floats(c, "knots");
                     if (knots.Length % 6 != 0) throw new InvalidDataException($"shape '{name}': knots come in sixes");
-                    s.Contours.Add(new ShapeContour { Closed = Bool(c, "closed", true), Knots = knots });
+                    var sc = new ShapeContour { Closed = Bool(c, "closed", true), Knots = knots };
+                    if (c.TryGetProperty("bones", out var be))
+                    {
+                        var bones = new int[be.GetArrayLength()];
+                        int i = 0;
+                        foreach (var b in be.EnumerateArray()) bones[i++] = b.GetInt32();
+                        sc.Bones = bones;
+                        sc.Weights = Floats(c, "weights");
+                    }
+                    s.Contours.Add(sc);
                 }
             if (e.TryGetProperty("fills", out var fs))
                 foreach (var f in fs.EnumerateArray())
@@ -93,6 +102,11 @@ namespace Anim2D
                     w.WriteStartObject();
                     if (!c.Closed) w.WriteBoolean("closed", false);
                     w.WriteStartArray("knots"); foreach (var k in c.Knots) w.WriteNumberValue(Math.Round(k, 3)); w.WriteEndArray();
+                    if (c.Bones != null && c.Weights != null)
+                    {
+                        w.WriteStartArray("bones"); foreach (var b in c.Bones) w.WriteNumberValue(b); w.WriteEndArray();
+                        w.WriteStartArray("weights"); foreach (var k in c.Weights) w.WriteNumberValue(Math.Round(k, 4)); w.WriteEndArray();
+                    }
                     w.WriteEndObject();
                 }
                 w.WriteEndArray();

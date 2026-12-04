@@ -33,6 +33,21 @@ namespace Anim2D
             lock (_lock) return RowOfLocked(p);
         }
 
+        /// <summary>
+        /// <see cref="RowOf"/>, remembered on the paint while its stops stay the same (checked by a hash: no text made, no
+        /// lock taken, when nothing changed).
+        /// </summary>
+        internal static int CachedRow(Paint p)
+        {
+            var h = new HashCode();
+            var stops = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(p.Stops);
+            for (int i = 0; i < stops.Length; i++) { h.Add(stops[i].Position); h.Add(stops[i].Color.R); h.Add(stops[i].Color.G); h.Add(stops[i].Color.B); h.Add(stops[i].Color.A); }
+            int key = h.ToHashCode();
+            if (p.RampRow >= 0 && p.RampKey == key) return p.RampRow;
+            p.RampRow = RowOf(p); p.RampKey = key;
+            return p.RampRow;
+        }
+
         static int RowOfLocked(Paint p)
         {
             var key = string.Join(";", p.Stops.ConvertAll(s => $"{s.Position:R},{s.Color.R:R},{s.Color.G:R},{s.Color.B:R},{s.Color.A:R}"));
@@ -74,6 +89,15 @@ namespace Anim2D
         /// <summary>The static blocks that start with this mesh (<see cref="StaticBlock.For"/>).</summary>
         internal readonly List<StaticBlock> Blocks = new();
         int _pieceStart;
+        /// <summary>
+        /// For a live shape (<see cref="ShapeAttachment.IsLive"/>): the vertex range each fill (layer &gt;= 0) or stroke
+        /// (layer = -1 - index) painted and its extra cover, and every vertex's coverage, so colours can change alone.
+        /// </summary>
+        readonly List<(int Start, int End, int Layer, float Cover)> _layers = new();
+        readonly List<float> _coverage = new();
+        bool _keepCoverage;
+        /// <summary>Changes when <see cref="Recolor"/> gives the vertices new colours (a draw list's copy is then stale).</summary>
+        internal int Stamp;
         /// <summary>The colours packed once (light and dark), for drawing without a tint: copied, not computed, each frame.</summary>
         internal uint[] PackedLights = Array.Empty<uint>(), PackedDarks = Array.Empty<uint>();
 
@@ -89,7 +113,8 @@ namespace Anim2D
                 if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
             }
             Bounds = x0 <= x1 ? new System.Numerics.Vector4(x0, y0, x1, y1) : default;
-            PackedLights = new uint[VertexCount]; PackedDarks = new uint[VertexCount];
+            // grown only: a live shape built again keeps its arrays (read the first VertexCount)
+            if (PackedLights.Length < VertexCount) { PackedLights = new uint[VertexCount]; PackedDarks = new uint[VertexCount]; }
             for (int i = 0; i < VertexCount; i++) { PackedLights[i] = Colors[i].Pack(); PackedDarks[i] = Darks[i].Pack(); }
         }
 
@@ -131,12 +156,74 @@ namespace Anim2D
         /// </summary>
         public static VectorMesh Build(ShapeAttachment shape, float pixelsPerUnit)
         {
-            float px = 1f / MathF.Max(pixelsPerUnit, 1e-4f);    // one pixel, in shape units
             var mesh = new VectorMesh();
-            var outline = shape.Outline();
-            mesh.AddPiece(shape, outline, px, 0);
-            mesh.Pack();
+            mesh.Rebuild(shape, pixelsPerUnit);
             return mesh;
+        }
+
+        /// <summary>
+        /// This mesh made again for <paramref name="shape"/> in place (a live shape whose keys or bones changed it): the
+        /// lists keep their room and the working lists come from a pool, so a steady animation allocates nothing.
+        /// </summary>
+        internal void Rebuild(ShapeAttachment shape, float pixelsPerUnit)
+        {
+            float px = 1f / MathF.Max(pixelsPerUnit, 1e-4f);    // one pixel, in shape units
+            Positions.Clear(); Uvs.Clear(); Colors.Clear(); Darks.Clear(); Indices.Clear(); Pieces.Clear();
+            _layers.Clear(); _coverage.Clear(); _corners.Clear();
+            _keepCoverage = shape.IsLive;
+            var sc = Scratch.Get();
+            sc.Reset();
+            shape.OutlineInto(sc.Outline);
+            AddPiece(shape, sc.Outline, px, 0);
+            Pack();
+            Stamp++;
+        }
+
+        /// <summary>Working lists for building, one set per thread (batch workers build at once), reused build after build.</summary>
+        sealed class Scratch
+        {
+            [ThreadStatic] static Scratch? _mine;
+            public static Scratch Get() => _mine ??= new Scratch();
+
+            public readonly List<ShapeContour> Outline = new();
+            readonly List<List<Vector2>> _points = new();
+            readonly List<List<(List<Vector2> pts, bool closed)>> _lines = new();
+            int _pointsUsed, _linesUsed;
+            public readonly List<Edge> Edges = new();
+            public readonly List<float> Ys = new();
+            public readonly List<(float xm, int edge)> Active = new();
+            public readonly List<int> Live = new();
+            public readonly Dictionary<(int l, int r), float> Open = new();
+            public readonly HashSet<(int l, int r)> Seen = new();
+            public readonly List<(int l, int r)> Closing = new();
+            public readonly List<int> Index = new();
+            public readonly List<(List<Vector2> pts, List<Vector2> nrm)> Normals = new();
+            public (float x0, float y0, float x1, float y1)[] Boxes = new (float, float, float, float)[16];
+            public int[] Shared = new int[64];
+            public int[] Prev = new int[64], Next = new int[64];
+            public bool[] Reflex = new bool[64];
+            public int[] ReflexList = new int[64];
+            public float[] EdgeBoxes = new float[256];
+            public readonly Paint Placed = new();
+
+            public void Reset() { _pointsUsed = 0; _linesUsed = 0; }
+
+            /// <summary>An empty list of points, good until the next <see cref="Reset"/>.</summary>
+            public List<Vector2> Points()
+            {
+                if (_pointsUsed == _points.Count) _points.Add(new List<Vector2>());
+                var l = _points[_pointsUsed++];
+                l.Clear();
+                return l;
+            }
+
+            public List<(List<Vector2> pts, bool closed)> Lines()
+            {
+                if (_linesUsed == _lines.Count) _lines.Add(new List<(List<Vector2>, bool)>());
+                var l = _lines[_linesUsed++];
+                l.Clear();
+                return l;
+            }
         }
 
         /// <summary>
@@ -153,7 +240,7 @@ namespace Anim2D
             Truncate(v0, i0);
             if (depth > 12) throw new InvalidOperationException($"shape '{shape.Name}' needs too many triangles");
             bool trimmed = false;
-            foreach (var st in shape.Strokes) trimmed |= st.TrimStart > 0 || st.TrimEnd < 1 || st.TrimOffset != 0;
+            for (int si = 0; si < shape.Strokes.Count; si++) { var st = shape.Strokes[si]; trimmed |= st.TrimStart > 0 || st.TrimEnd < 1 || st.TrimOffset != 0; }
             var groups = trimmed ? null : Halves(outline);   // a trim runs along all contours together: kept whole
             if (groups == null) { AddPiece(shape, outline, px * 2, depth + 1); return; }
             AddPiece(shape, groups.Value.a, px, depth + 1);
@@ -165,6 +252,8 @@ namespace Anim2D
             Positions.RemoveRange(v * 2, Positions.Count - v * 2); Uvs.RemoveRange(v * 2, Uvs.Count - v * 2);
             Colors.RemoveRange(v, Colors.Count - v); Darks.RemoveRange(v, Darks.Count - v);
             Indices.RemoveRange(i, Indices.Count - i);
+            _layers.RemoveAll(l => l.Start >= v);
+            if (_coverage.Count > v) _coverage.RemoveRange(v, _coverage.Count - v);
         }
 
         /// <summary>
@@ -224,40 +313,52 @@ namespace Anim2D
 
         void BuildInto(ShapeAttachment shape, List<ShapeContour> outline, float px)
         {
-            var lines = new List<(List<Vector2> pts, bool closed)>();
-            foreach (var c in outline) lines.Add((Flatten(c, 0.3f * px), c.Closed));
-            foreach (var f in shape.Fills)
+            var sc = Scratch.Get();
+            var lines = sc.Lines();
+            for (int ci = 0; ci < outline.Count; ci++) { var c = outline[ci]; lines.Add((Flatten(c, 0.3f * px, sc.Points()), c.Closed)); }
+            for (int fi = 0; fi < shape.Fills.Count; fi++)
             {
+                var f = shape.Fills[fi];
                 if (!f.Visible) continue;
                 int start = VertexCount;
                 if (f.Blur > 0) BlurFill(lines, f.Rule, MathF.Max(f.Blur, px / 2));
                 else Fill(lines, f.Rule, MathF.Max(px, f.Feather));
+                Remember(start, fi, 1);
                 Paint(start, Placed(f.Paint, shape), shape.Opacity, px);
             }
-            foreach (var s in shape.Strokes)
+            for (int si = 0; si < shape.Strokes.Count; si++)
             {
+                var s = shape.Strokes[si];
                 // thinner than a quarter pixel at this size: it would add next to nothing (it comes back when zoomed in)
                 if (!s.Visible || s.Width < px * 0.25f) continue;
                 int start = VertexCount;
                 var parts = lines;
-                if (s.TrimStart > 0 || s.TrimEnd < 1 || s.TrimOffset != 0) parts = Trim(parts, s.TrimStart, s.TrimEnd, s.TrimOffset);
-                if (s.Dashes.Length > 0) parts = Dash(parts, s.Dashes, s.DashOffset);
+                if (s.TrimStart > 0 || s.TrimEnd < 1 || s.TrimOffset != 0) parts = Trim(parts, s.TrimStart, s.TrimEnd, s.TrimOffset, sc);
+                if (s.Dashes.Length > 0) parts = Dash(parts, s.Dashes, s.DashOffset, sc);
                 float width = s.Width, cover = 1;
                 if (width < px) { cover = width / px; width = px; }     // a hairline: one pixel wide, fainter
-                foreach (var (pts, closed) in parts)
+                for (int pi = 0; pi < parts.Count; pi++)
+                {
+                    var (pts, closed) = parts[pi];
                     Stroke(pts, closed && parts == lines, width, s, px, lines);
+                }
+                Remember(start, -1 - si, cover);
                 Paint(start, Placed(s.Paint, shape), shape.Opacity * cover, px);
             }
         }
 
+        /// <summary>The paint moved with the shape's place and turn (a gradient's ends); the scratch paint, good until the next call.</summary>
         static Paint Placed(Paint p, ShapeAttachment s)
         {
             if (p.Kind == PaintKind.Solid || (s.X == 0 && s.Y == 0 && s.Rotation == 0)) return p;
             float r = s.Rotation * M.DegRad, cos = MathF.Cos(r), sin = MathF.Sin(r);
-            var q = new Paint { Kind = p.Kind, Color = p.Color, Opacity = p.Opacity,
-                X0 = cos * p.X0 - sin * p.Y0 + s.X, Y0 = sin * p.X0 + cos * p.Y0 + s.Y,
-                X1 = cos * p.X1 - sin * p.Y1 + s.X, Y1 = sin * p.X1 + cos * p.Y1 + s.Y };
-            q.Stops.AddRange(p.Stops);
+            var q = Scratch.Get().Placed;
+            q.Kind = p.Kind; q.Color = p.Color; q.Opacity = p.Opacity; q.Tint = p.Tint;
+            q.X0 = cos * p.X0 - sin * p.Y0 + s.X; q.Y0 = sin * p.X0 + cos * p.Y0 + s.Y;
+            q.X1 = cos * p.X1 - sin * p.Y1 + s.X; q.Y1 = sin * p.X1 + cos * p.Y1 + s.Y;
+            q.Stops.Clear(); q.Stops.AddRange(p.Stops);
+            if (p.Stops.Count > 0) GradientRamps.CachedRow(p);   // kept on the shape's own paint (the scratch one is shared)
+            q.RampRow = p.RampRow; q.RampKey = p.RampKey;
             return q;
         }
 
@@ -265,7 +366,7 @@ namespace Anim2D
         void Paint(int start, Paint paint, float opacity, float px)
         {
             bool gradient = paint.Kind != PaintKind.Solid && paint.Stops.Count > 0;
-            int row = gradient ? GradientRamps.RowOf(paint) : 0;
+            int row = gradient ? GradientRamps.CachedRow(paint) : 0;
             float dx = paint.X1 - paint.X0, dy = paint.Y1 - paint.Y0, l2 = MathF.Max(dx * dx + dy * dy, 1e-12f);
             for (int i = start; i < VertexCount; i++)
             {
@@ -273,12 +374,13 @@ namespace Anim2D
                 float coverage = Colors[i].A;
                 if (!gradient)
                 {
-                    var c = paint.Color;
+                    var c = paint.Color * paint.Tint;
                     Colors[i] = new Rgba(c.R, c.G, c.B, c.A * paint.Opacity * opacity * coverage);
                     Uvs[i * 2] = GradientRamps.WhiteU; Uvs[i * 2 + 1] = GradientRamps.RowV(0);
                     continue;
                 }
-                Colors[i] = new Rgba(1, 1, 1, paint.Opacity * opacity * coverage);
+                var tn = paint.Tint;
+                Colors[i] = new Rgba(tn.R, tn.G, tn.B, tn.A * paint.Opacity * opacity * coverage);
                 if (paint.Kind == PaintKind.Linear)
                 {
                     float t = ((x - paint.X0) * dx + (y - paint.Y0) * dy) / l2;
@@ -294,12 +396,48 @@ namespace Anim2D
             }
         }
 
+        /// <summary>A live shape's layer: its vertex range and every vertex's coverage, kept before painting.</summary>
+        void Remember(int start, int layer, float cover)
+        {
+            if (!_keepCoverage) return;
+            _layers.Add((start, VertexCount, layer, cover));
+            for (int i = _coverage.Count; i < start; i++) _coverage.Add(1);
+            for (int i = start; i < VertexCount; i++) _coverage.Add(Colors[i].A);
+        }
+
+        /// <summary>
+        /// New colours from the shape's paints and opacities (positions unchanged): every layer's vertices painted again
+        /// from the coverage kept when built, and packed again. Allocates nothing.
+        /// </summary>
+        internal void Recolor(ShapeAttachment shape)
+        {
+            if (!_keepCoverage) return;
+            var layers = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_layers);
+            var colors = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(Colors);
+            var cov = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_coverage);
+            for (int l = 0; l < layers.Length; l++)
+            {
+                var (start, end, layer, cover) = layers[l];
+                var paint = layer >= 0 ? shape.Fills[layer].Paint : shape.Strokes[-1 - layer].Paint;
+                float a = paint.Opacity * shape.Opacity * cover;
+                bool gradient = paint.Kind != PaintKind.Solid && paint.Stops.Count > 0;
+                var c = gradient ? paint.Tint : paint.Color * paint.Tint;
+                for (int i = start; i < end; i++)
+                {
+                    colors[i] = new Rgba(c.R, c.G, c.B, c.A * a * cov[i]);
+                    PackedLights[i] = colors[i].Pack();
+                }
+            }
+            Stamp++;
+        }
+
         // ── Flattening ──
 
         /// <summary>The contour's curves as a polyline, no point farther than <paramref name="tolerance"/> from the curve.</summary>
-        public static List<Vector2> Flatten(ShapeContour c, float tolerance)
+        public static List<Vector2> Flatten(ShapeContour c, float tolerance) => Flatten(c, tolerance, new List<Vector2>());
+
+        static List<Vector2> Flatten(ShapeContour c, float tolerance, List<Vector2> pts)
         {
-            var pts = new List<Vector2>();
             int n = c.Count;
             if (n == 0) return pts;
             var k = c.Knots;
@@ -364,13 +502,16 @@ namespace Anim2D
             // fewer vertices than bands. The rest (holes, crossings) are filled together by bands.
             if (lines.Count > 1)
             {
-                var rest = new List<(List<Vector2> pts, bool closed)>();
-                var one = new List<(List<Vector2> pts, bool closed)>(1);
-                var box = new (float x0, float y0, float x1, float y1)[lines.Count];
+                var sc = Scratch.Get();
+                var rest = sc.Lines();
+                var one = sc.Lines();
+                if (sc.Boxes.Length < lines.Count) sc.Boxes = new (float, float, float, float)[lines.Count * 2];
+                var box = sc.Boxes;
                 for (int i = 0; i < lines.Count; i++)
                 {
                     float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
-                    foreach (var q in lines[i].pts) { x0 = MathF.Min(x0, q.X); x1 = MathF.Max(x1, q.X); y0 = MathF.Min(y0, q.Y); y1 = MathF.Max(y1, q.Y); }
+                    var lp = lines[i].pts;
+                    for (int qi = 0; qi < lp.Count; qi++) { var q = lp[qi]; x0 = MathF.Min(x0, q.X); x1 = MathF.Max(x1, q.X); y0 = MathF.Min(y0, q.Y); y1 = MathF.Max(y1, q.Y); }
                     box[i] = (x0, y0, x1, y1);
                 }
                 for (int i = 0; i < lines.Count; i++)
@@ -405,26 +546,30 @@ namespace Anim2D
         void BlurFill(List<(List<Vector2> pts, bool closed)> lines, FillRule rule, float sigma)
         {
             float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
-            foreach (var (pts, _) in lines) foreach (var p in pts) { x0 = MathF.Min(x0, p.X); x1 = MathF.Max(x1, p.X); y0 = MathF.Min(y0, p.Y); y1 = MathF.Max(y1, p.Y); }
+            for (int li = 0; li < lines.Count; li++) { var lp = lines[li].pts; for (int qi = 0; qi < lp.Count; qi++) { var p = lp[qi]; x0 = MathF.Min(x0, p.X); x1 = MathF.Max(x1, p.X); y0 = MathF.Min(y0, p.Y); y1 = MathF.Max(y1, p.Y); } }
             float inward = MathF.Min(2 * sigma, MathF.Min(x1 - x0, y1 - y0) * 0.25f);
-            var inner = new List<(List<Vector2> pts, bool closed)>();
-            var normals = new List<(List<Vector2> pts, List<Vector2> nrm)>();
-            foreach (var (pts, closed) in lines)
+            var sc = Scratch.Get();
+            var inner = sc.Lines();
+            var normals = sc.Normals;
+            normals.Clear();
+            for (int li = 0; li < lines.Count; li++)
             {
+                var (pts, closed) = lines[li];
                 if (pts.Count < 3) continue;
                 float side = OutwardSide(pts, lines, rule);
                 int n = pts.Count;
-                var nrm = new List<Vector2>(n);
+                var nrm = sc.Points();
                 for (int i = 0; i < n; i++) nrm.Add(side == 0 ? Vector2.Zero : VertexNormal(pts[(i + n - 1) % n], pts[i], pts[(i + 1) % n]) * side);
-                var shrunk = new List<Vector2>(n);
+                var shrunk = sc.Points();
                 for (int i = 0; i < n; i++) shrunk.Add(pts[i] - nrm[i] * inward);
                 inner.Add((shrunk, closed));
                 if (side != 0) normals.Add((pts, nrm));
             }
             Inside(inner, rule);
             _corners.Clear();
-            foreach (var (pts, nrm) in normals)
+            for (int ni = 0; ni < normals.Count; ni++)
             {
+                var (pts, nrm) = normals[ni];
                 int n = pts.Count, first = VertexCount;
                 for (int i = 0; i < n; i++)
                     for (int k = 0; k < BlurAt.Length; k++)
@@ -455,19 +600,25 @@ namespace Anim2D
                 EarFill(lines[0].pts);
                 return first;
             }
-            var edges = new List<Edge>();
-            foreach (var (pts, _) in lines)      // a fill closes open paths too
+            var sc = Scratch.Get();
+            var edges = sc.Edges;
+            edges.Clear();
+            for (int li = 0; li < lines.Count; li++)      // a fill closes open paths too
+            {
+                var pts = lines[li].pts;
                 for (int i = 0; i < pts.Count; i++)
                 {
                     var a = pts[i]; var b = pts[(i + 1) % pts.Count];
                     if (MathF.Abs(a.Y - b.Y) < 1e-9f) continue;
                     edges.Add(a.Y < b.Y ? new Edge { X0 = a.X, Y0 = a.Y, X1 = b.X, Y1 = b.Y, Dir = 1 } : new Edge { X0 = b.X, Y0 = b.Y, X1 = a.X, Y1 = a.Y, Dir = -1 });
                 }
+            }
             if (edges.Count < 2) return -1;
-            var ys = new List<float>();
-            foreach (var e in edges) { ys.Add(e.Y0); ys.Add(e.Y1); }
+            var ys = sc.Ys;
+            ys.Clear();
+            for (int ei = 0; ei < edges.Count; ei++) { ys.Add(edges[ei].Y0); ys.Add(edges[ei].Y1); }
             // Crossings make bands too, so inside a band edges keep their order.
-            edges.Sort((p, q) => p.Y0.CompareTo(q.Y0));
+            edges.Sort(ByTop);
             for (int i = 0; i < edges.Count; i++)
             {
                 var e = edges[i];
@@ -479,11 +630,8 @@ namespace Anim2D
             // A sweep down the bands. Between two neighbouring edges that bound the inside, a region stays open while the
             // same two edges bound it, and becomes one trapezoid when either changes: vertices come from the outline's own
             // corners and crossings, not from every band times every edge.
-            var active = new List<(float xm, int edge)>();
-            var live = new List<int>();
-            var open = new Dictionary<(int l, int r), float>();
-            var seen = new HashSet<(int l, int r)>();
-            var closing = new List<(int l, int r)>();
+            var active = sc.Active; var live = sc.Live; var open = sc.Open; var seen = sc.Seen; var closing = sc.Closing;
+            active.Clear(); live.Clear(); open.Clear(); seen.Clear(); closing.Clear();
             int nextEdge = 0;
             float prev = float.NaN, last = float.NaN;
             for (int bi = 0; bi + 1 < ys.Count; bi++)
@@ -493,14 +641,17 @@ namespace Anim2D
                 prev = ya;
                 float ym = (ya + yb) / 2;
                 while (nextEdge < edges.Count && edges[nextEdge].Y0 <= ym) live.Add(nextEdge++);
-                live.RemoveAll(i => edges[i].Y1 < ym);
+                int keep = 0;
+                for (int li = 0; li < live.Count; li++) if (edges[live[li]].Y1 >= ym) live[keep++] = live[li];
+                live.RemoveRange(keep, live.Count - keep);
                 active.Clear();
-                foreach (int i in live)
+                for (int li = 0; li < live.Count; li++)
                 {
+                    int i = live[li];
                     var e = edges[i];
                     active.Add((e.X0 + (ym - e.Y0) * (e.X1 - e.X0) / (e.Y1 - e.Y0), i));
                 }
-                active.Sort((p, q) => p.xm.CompareTo(q.xm));
+                active.Sort(ByX);
                 seen.Clear();
                 int wind = 0;
                 for (int i = 0; i + 1 < active.Count; i++)
@@ -513,13 +664,16 @@ namespace Anim2D
                     open.TryAdd(key, ya);
                 }
                 closing.Clear();
-                foreach (var kv in open) if (!seen.Contains(kv.Key)) closing.Add(kv.Key);
-                foreach (var k in closing) { Trapezoid(edges, k.l, k.r, open[k], ya); open.Remove(k); }
+                foreach (var kv in open) if (!seen.Contains(kv.Key)) closing.Add(kv.Key);     // a struct enumerator: no garbage
+                for (int ci = 0; ci < closing.Count; ci++) { var k = closing[ci]; Trapezoid(edges, k.l, k.r, open[k], ya); open.Remove(k); }
                 last = yb;
             }
             foreach (var kv in open) Trapezoid(edges, kv.Key.l, kv.Key.r, kv.Value, last);
             return -1;
         }
+
+        static readonly Comparison<Edge> ByTop = (p, q) => p.Y0.CompareTo(q.Y0);
+        static readonly Comparison<(float xm, int edge)> ByX = (p, q) => p.xm.CompareTo(q.xm);
 
         void AddFringe(List<(List<Vector2> pts, bool closed)> lines, FillRule rule, float fringe, int corners = -1)
         {
@@ -541,8 +695,9 @@ namespace Anim2D
                 }
             }
             // The smooth edge: a strip from each outline (coverage 1) outwards (coverage 0).
-            foreach (var (pts, _) in lines)
+            for (int li = 0; li < lines.Count; li++)
             {
+                var pts = lines[li].pts;
                 if (pts.Count < 3) continue;
                 float side = OutwardSide(pts, lines, rule);
                 if (side == 0) continue;
@@ -568,18 +723,29 @@ namespace Anim2D
         int[] _ring = new int[64];
 
         /// <summary>No two edges of the closed outline cross (neighbours share a corner and are not tested).</summary>
-        static bool Simple(List<Vector2> p)
+        static bool Simple(List<Vector2> list)
         {
-            int n = p.Count;
+            // every pair of edges that are not neighbours, boxes first (worked out once per edge)
+            var p = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list);
+            int n = p.Length;
+            var sc = Scratch.Get();
+            if (sc.EdgeBoxes.Length < n * 4) sc.EdgeBoxes = new float[n * 8];
+            var box = sc.EdgeBoxes;
             for (int i = 0; i < n; i++)
             {
-                var a = p[i]; var b = p[(i + 1) % n];
-                float minX = MathF.Min(a.X, b.X), maxX = MathF.Max(a.X, b.X), minY = MathF.Min(a.Y, b.Y), maxY = MathF.Max(a.Y, b.Y);
+                var a = p[i]; var b = p[i + 1 == n ? 0 : i + 1];
+                box[i * 4] = MathF.Min(a.X, b.X); box[i * 4 + 1] = MathF.Max(a.X, b.X);
+                box[i * 4 + 2] = MathF.Min(a.Y, b.Y); box[i * 4 + 3] = MathF.Max(a.Y, b.Y);
+            }
+            for (int i = 0; i < n; i++)
+            {
+                float minX = box[i * 4], maxX = box[i * 4 + 1], minY = box[i * 4 + 2], maxY = box[i * 4 + 3];
+                var a = p[i]; var b = p[i + 1 == n ? 0 : i + 1];
                 for (int j = i + 2; j < n; j++)
                 {
+                    if (box[j * 4 + 1] < minX || box[j * 4] > maxX || box[j * 4 + 3] < minY || box[j * 4 + 2] > maxY) continue;
                     if (i == 0 && j == n - 1) continue;
-                    var c = p[j]; var d = p[(j + 1) % n];
-                    if (MathF.Max(c.X, d.X) < minX || MathF.Min(c.X, d.X) > maxX || MathF.Max(c.Y, d.Y) < minY || MathF.Min(c.Y, d.Y) > maxY) continue;
+                    var c = p[j]; var d = p[j + 1 == n ? 0 : j + 1];
                     float d1 = Cross2(d - c, a - c), d2 = Cross2(d - c, b - c), d3 = Cross2(b - a, c - a), d4 = Cross2(b - a, d - a);
                     if (d1 * d2 < 0 && d3 * d4 < 0) return false;
                 }
@@ -590,40 +756,66 @@ namespace Anim2D
         static float Cross2(Vector2 u, Vector2 v) => u.X * v.Y - u.Y * v.X;
 
         /// <summary>Ear clipping of a simple polygon; the corners are shared vertices.</summary>
-        void EarFill(List<Vector2> pts)
+        void EarFill(List<Vector2> list)
         {
-            int n = pts.Count, first = VertexCount;
-            foreach (var q in pts) Add(q, 1);
+            // Ear clipping over a ring of links: after an ear is cut the walk goes on from its neighbour (no restart), and
+            // only reflex (or flat) corners are tested for lying inside an ear - no other corner can be the first inside.
+            var pts = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list);
+            int n = pts.Length, first = VertexCount;
+            for (int i = 0; i < n; i++) Add(pts[i], 1);
             float area = 0;
-            for (int i = 0; i < n; i++) area += Cross2(pts[i], pts[(i + 1) % n]);
-            var idx = new List<int>(n);
-            for (int i = 0; i < n; i++) idx.Add(area >= 0 ? i : n - 1 - i);     // counter-clockwise
-            int guard = n * n;
-            while (idx.Count > 3 && guard-- > 0)
+            for (int i = 0; i < n; i++) area += Cross2(pts[i], pts[i + 1 == n ? 0 : i + 1]);
+            var sc = Scratch.Get();
+            if (sc.Prev.Length < n) { sc.Prev = new int[n * 2]; sc.Next = new int[n * 2]; sc.Reflex = new bool[n * 2]; }
+            var prev = sc.Prev; var next = sc.Next; var reflex = sc.Reflex;
+            bool ccw = area >= 0;
+            // links walk counter-clockwise
+            for (int i = 0; i < n; i++)
             {
-                bool cut = false;
-                for (int k = 0; k < idx.Count; k++)
-                {
-                    int ia = idx[(k + idx.Count - 1) % idx.Count], ib = idx[k], ic = idx[(k + 1) % idx.Count];
-                    Vector2 a = pts[ia], b = pts[ib], c = pts[ic];
-                    if (Cross2(b - a, c - b) <= 1e-12f) continue;          // a reflex or flat corner is no ear
-                    bool empty = true;
-                    for (int m = 0; m < idx.Count && empty; m++)
-                    {
-                        int iq = idx[m];
-                        if (iq == ia || iq == ib || iq == ic) continue;
-                        var q = pts[iq];
-                        if (Cross2(b - a, q - a) >= 0 && Cross2(c - b, q - b) >= 0 && Cross2(a - c, q - c) >= 0) empty = false;
-                    }
-                    if (!empty) continue;
-                    Tri(first + ia, first + ib, first + ic);
-                    idx.RemoveAt(k);
-                    cut = true;
-                    break;
-                }
-                if (!cut) break;                                            // numerically stuck: the rest goes as a fan
+                int a = i == 0 ? n - 1 : i - 1, b = i + 1 == n ? 0 : i + 1;
+                prev[i] = ccw ? a : b; next[i] = ccw ? b : a;
             }
-            for (int k = 1; k + 1 < idx.Count; k++) Tri(first + idx[0], first + idx[k], first + idx[k + 1]);
+            // the reflex (or flat) corners, listed once: cutting ears only ever turns one convex, never the other way
+            if (sc.ReflexList.Length < n) sc.ReflexList = new int[n * 2];
+            var rl = sc.ReflexList;
+            int nr = 0;
+            for (int i = 0; i < n; i++)
+            {
+                reflex[i] = Cross2(pts[i] - pts[prev[i]], pts[next[i]] - pts[i]) <= 1e-12f;
+                if (reflex[i]) rl[nr++] = i;
+            }
+            int count = n, at = 0, misses = 0;
+            while (count > 3 && misses < count)
+            {
+                int ia = prev[at], ic = next[at];
+                if (!reflex[at] && Empty(pts, reflex, rl.AsSpan(0, nr), ia, at, ic))
+                {
+                    Tri(first + ia, first + at, first + ic);
+                    next[ia] = ic; prev[ic] = ia; count--;
+                    reflex[ia] = Cross2(pts[ia] - pts[prev[ia]], pts[ic] - pts[ia]) <= 1e-12f;
+                    reflex[ic] = Cross2(pts[ic] - pts[ia], pts[next[ic]] - pts[ic]) <= 1e-12f;
+                    at = ia;
+                    misses = 0;
+                }
+                else { at = ic; misses++; }
+            }
+            // three left (or numerically stuck: the rest goes as a fan)
+            int f0 = at;
+            for (int k = next[f0]; next[k] != f0; k = next[k]) Tri(first + f0, first + k, first + next[k]);
+        }
+
+        /// <summary>No reflex or flat corner still in the ring (other than the ear's own) lies in the triangle a, b, c.</summary>
+        static bool Empty(ReadOnlySpan<Vector2> pts, bool[] reflex, ReadOnlySpan<int> reflexList, int ia, int ib, int ic)
+        {
+            Vector2 a = pts[ia], b = pts[ib], c = pts[ic];
+            for (int r = 0; r < reflexList.Length; r++)
+            {
+                int q = reflexList[r];
+                if (!reflex[q] || q == ia || q == ic) continue;     // turned convex (it may be cut since), or the ear's own
+                var p = pts[q];
+                if (Cross2(b - a, p - a) >= 0 && Cross2(c - b, p - b) >= 0 && Cross2(a - c, p - c) >= 0) return false;
+            }
+            return true;
         }
 
         static bool Cross(Edge a, Edge b, out float y)
@@ -670,7 +862,9 @@ namespace Anim2D
         static bool Inside(Vector2 p, List<(List<Vector2> pts, bool closed)> all, FillRule rule)
         {
             int wind = 0;
-            foreach (var (pts, _) in all)
+            for (int li = 0; li < all.Count; li++)
+            {
+                var pts = all[li].pts;
                 for (int i = 0; i < pts.Count; i++)
                 {
                     var a = pts[i]; var b = pts[(i + 1) % pts.Count];
@@ -680,6 +874,7 @@ namespace Anim2D
                         if (x > p.X) wind += b.Y > a.Y ? 1 : -1;
                     }
                 }
+            }
             return rule == FillRule.NonZero ? wind != 0 : (wind & 1) != 0;
         }
 
@@ -701,7 +896,8 @@ namespace Anim2D
             var p = pts;
             if (!closed && s.Cap == StrokeCap.Square)
             {
-                p = new List<Vector2>(pts);
+                p = Scratch.Get().Points();
+                p.AddRange(pts);
                 var d0 = Vector2.Normalize(p[1] - p[0]); p[0] -= d0 * hw;
                 var d1 = Vector2.Normalize(p[^1] - p[^2]); p[^1] += d1 * hw;
             }
@@ -731,8 +927,10 @@ namespace Anim2D
             // a wide stroke's profile holds width + one pixel of ink across it; a tent of full strength holds as much when its
             // fringes lie width + one pixel from the middle: the line keeps its weight
             float reach = left + right + px;
-            var shared = new int[n];
-            Array.Fill(shared, -1);
+            var sc = Scratch.Get();
+            if (sc.Shared.Length < n) sc.Shared = new int[n * 2];
+            var shared = sc.Shared;
+            Array.Fill(shared, -1, 0, n);
             int Side(int i, Vector2 nl)
             {
                 bool smooth = Smooth(i);
@@ -860,9 +1058,8 @@ namespace Anim2D
         }
 
         /// <summary>The part of a polyline from distance <paramref name="from"/> to <paramref name="to"/> along it.</summary>
-        static List<Vector2> Piece(List<Vector2> pts, bool closed, float from, float to)
+        static List<Vector2> Piece(List<Vector2> pts, bool closed, float from, float to, List<Vector2> o)
         {
-            var o = new List<Vector2>();
             float at = 0;
             int segs = closed ? pts.Count : pts.Count - 1;
             for (int i = 0; i < segs; i++)
@@ -883,41 +1080,50 @@ namespace Anim2D
         }
 
         /// <summary>Trim over all the outlines as one line (start..end fractions, moved along by offset, wrapping).</summary>
-        public static List<(List<Vector2> pts, bool closed)> Trim(List<(List<Vector2> pts, bool closed)> lines, float start, float end, float offset)
+        public static List<(List<Vector2> pts, bool closed)> Trim(List<(List<Vector2> pts, bool closed)> lines, float start, float end, float offset) =>
+            Trim(lines, start, end, offset, null);
+
+        static List<(List<Vector2> pts, bool closed)> Trim(List<(List<Vector2> pts, bool closed)> lines, float start, float end, float offset, Scratch? sc)
         {
-            var o = new List<(List<Vector2>, bool)>();
+            var o = sc?.Lines() ?? new List<(List<Vector2>, bool)>();
             float total = 0;
-            foreach (var (p, c) in lines) total += Length(p, c);
+            for (int i = 0; i < lines.Count; i++) total += Length(lines[i].pts, lines[i].closed);
             float span = Math.Clamp(end - start, 0, 1);
             if (span <= 0 || total <= 0) return o;
             float s = ((start + offset) % 1 + 1) % 1 * total, e = s + span * total;
-            void Range(float from, float to)
-            {
-                float at = 0;
-                foreach (var (p, c) in lines)
-                {
-                    float l = Length(p, c);
-                    if (to > at && from < at + l)
-                    {
-                        var piece = Piece(p, c, MathF.Max(0, from - at), MathF.Min(l, to - at));
-                        if (piece.Count > 1) o.Add((piece, false));
-                    }
-                    at += l;
-                }
-            }
-            Range(s, MathF.Min(e, total));
-            if (e > total) Range(0, e - total);
+            TrimRange(lines, s, MathF.Min(e, total), o, sc);
+            if (e > total) TrimRange(lines, 0, e - total, o, sc);
             return o;
         }
 
-        public static List<(List<Vector2> pts, bool closed)> Dash(List<(List<Vector2> pts, bool closed)> lines, float[] dashes, float offset)
+        static void TrimRange(List<(List<Vector2> pts, bool closed)> lines, float from, float to, List<(List<Vector2> pts, bool closed)> o, Scratch? sc)
+        {
+            float at = 0;
+            for (int i = 0; i < lines.Count; i++)
+            {
+                var (p, c) = lines[i];
+                float l = Length(p, c);
+                if (to > at && from < at + l)
+                {
+                    var piece = Piece(p, c, MathF.Max(0, from - at), MathF.Min(l, to - at), sc?.Points() ?? new List<Vector2>());
+                    if (piece.Count > 1) o.Add((piece, false));
+                }
+                at += l;
+            }
+        }
+
+        public static List<(List<Vector2> pts, bool closed)> Dash(List<(List<Vector2> pts, bool closed)> lines, float[] dashes, float offset) =>
+            Dash(lines, dashes, offset, null);
+
+        static List<(List<Vector2> pts, bool closed)> Dash(List<(List<Vector2> pts, bool closed)> lines, float[] dashes, float offset, Scratch? sc)
         {
             float cycle = 0;
-            foreach (var d in dashes) cycle += MathF.Max(0, d);
+            for (int i = 0; i < dashes.Length; i++) cycle += MathF.Max(0, dashes[i]);
             if (cycle <= 0) return lines;
-            var o = new List<(List<Vector2>, bool)>();
-            foreach (var (p, c) in lines)
+            var o = sc?.Lines() ?? new List<(List<Vector2>, bool)>();
+            for (int li = 0; li < lines.Count; li++)
             {
+                var (p, c) = lines[li];
                 float l = Length(p, c);
                 float at = -((offset % cycle + cycle) % cycle);
                 int k = 0;
@@ -926,7 +1132,7 @@ namespace Anim2D
                     float d = MathF.Max(0, dashes[k % dashes.Length]);
                     if (k % 2 == 0 && at + d > 0)
                     {
-                        var piece = Piece(p, c, MathF.Max(0, at), MathF.Min(l, at + d));
+                        var piece = Piece(p, c, MathF.Max(0, at), MathF.Min(l, at + d), sc?.Points() ?? new List<Vector2>());
                         if (piece.Count > 1) o.Add((piece, false));
                     }
                     at += d; k++;

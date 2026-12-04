@@ -164,6 +164,45 @@ namespace Anim2D
         public readonly List<NestedPart> Repeats = new();
         internal NestedSkeletonAttachment? RepeatFor;
         Attachment? _attachment;
+        List<ShapeLive>? _lives;
+
+        /// <summary>This slot's live copy of <paramref name="shape"/> (made the first time keys or bones change it, then kept).</summary>
+        public ShapeLive LiveFor(ShapeAttachment shape)
+        {
+            if (FindLive(shape) is { } found) return found;
+            var live = new ShapeLive(shape);
+            (_lives ??= new List<ShapeLive>(1)).Add(live);
+            return live;
+        }
+
+        /// <summary>The live copy of <paramref name="shape"/>, or null when nothing has changed it in this slot.</summary>
+        public ShapeLive? FindLive(ShapeAttachment shape)
+        {
+            if (_lives == null) return null;
+            for (int i = 0; i < _lives.Count; i++) if (_lives[i].Source == shape) return _lives[i];
+            return null;
+        }
+
+        /// <summary>
+        /// The shape to draw for <paramref name="shape"/>: the slot's live copy with this frame's keys and bones (after the
+        /// world transforms), or the shared shape when nothing changes it.
+        /// </summary>
+        public ShapeAttachment Shown(ShapeAttachment shape)
+        {
+            var live = FindLive(shape);
+            if (live == null)
+            {
+                if (!shape.Weighted) return shape;
+                live = LiveFor(shape);
+            }
+            return live.Commit(this);
+        }
+
+        internal void ResetLives()
+        {
+            if (_lives == null) return;
+            for (int i = 0; i < _lives.Count; i++) _lives[i].ResetAll();
+        }
 
         internal SkeletonSlot(SlotData data, Bone bone)
         {
@@ -506,6 +545,7 @@ namespace Anim2D
                 s.Attachment = s.Data.AttachmentName == null ? null : GetAttachment(i, s.Data.AttachmentName);
                 s.Deform.Clear();
                 s.SequenceIndex = -1;
+                s.ResetLives();
             }
             ApplyDrawRules();
         }
@@ -609,7 +649,7 @@ namespace Anim2D
                     if (world.Length < n) _boundsScratch = world = new float[n];
                     m.ComputeWorldVertices(slot, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(slot.Deform), world);
                 }
-                else if (slot.Attachment is ShapeAttachment sh && slot.Color.A > 0)
+                else if (slot.Attachment is ShapeAttachment sh0 && slot.Shown(sh0) is var sh && slot.Color.A > 0)
                 {
                     var b = sh.Box;
                     if (b.Z < b.X) continue;

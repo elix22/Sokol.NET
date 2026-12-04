@@ -55,6 +55,10 @@ namespace Anim2D
     {
         Rotate, X, Y, ScaleX, ScaleY, ShearX, ShearY, Inherit,
         Attachment, Rgb, Alpha, Dark, DrawOrder, Event, Deform, Sequence, ConstraintValue, PhysicsReset, Nested, Solo,
+        /// <summary>A shape setting (<see cref="ShapeTimeline"/>); target = slot | setting &lt;&lt; 20 | index &lt;&lt; 24.</summary>
+        Shape,
+        /// <summary>A shape's knots (<see cref="ShapePathTimeline"/>); target = slot.</summary>
+        ShapePath,
     }
 
     public abstract class Timeline

@@ -187,6 +187,14 @@ namespace Anim2D
                             break;
                         case ConstraintTimeline ct when ct.Value is ConstraintValue.Distance or ConstraintValue.Softness:
                             ct.ScaleValues(s); break;
+                        // lengths only: rotation, opacity, colours and trim fractions keep their numbers
+                        case ShapeTimeline st when st.Property is ShapeProperty.Position or ShapeProperty.Size or ShapeProperty.CornerRadius
+                                                   or ShapeProperty.FillFeather or ShapeProperty.FillBlur or ShapeProperty.StrokeWidth
+                                                   or ShapeProperty.StrokeDashOffset:
+                            st.ScaleValues(s); break;
+                        case ShapePathTimeline sp:
+                            foreach (var o in sp.Offsets) if (o != null) for (int i = 0; i < o.Length; i++) o[i] *= s;
+                            break;
                     }
         }
     }

@@ -282,12 +282,14 @@ namespace Anim2D
                         indices = m.Triangles;
                         break;
                     }
-                    case ShapeAttachment shape:
+                    case ShapeAttachment shared:
                     {
+                        // keys or bones change it: the slot's own copy, drawn each frame (never a static block: its triangles change)
+                        var shape = slot.Shown(shared);
                         var tint = skeleton.Color * slot.Color;
                         // untinted: gathered into a static block (culled as a whole when it is flushed); under a clip, the
                         // shape cut in its own bone space (kept while the clip keeps its place relative to the bone)
-                        if (StaticShapes && tint.R == 1 && tint.G == 1 && tint.B == 1 && tint.A == 1 && slot.Data.Blend != SlotBlend.Additive
+                        if (StaticShapes && !shape.IsLive && tint.R == 1 && tint.G == 1 && tint.B == 1 && tint.A == 1 && slot.Data.Blend != SlotBlend.Additive
                             && (!clipping || _clipAtt is { Bones: null }))
                         {
                             var sm = shape.MeshFor(Density(slot.Bone));
@@ -540,7 +542,7 @@ namespace Anim2D
             public VectorMesh? Mesh;
             public float A, B, C, D, X, Y;
             public uint Tint;
-            public int Stamp, Blend, Clipped;
+            public int Stamp, Blend, Clipped, MeshStamp;
             public DrawVertex[] V = Array.Empty<DrawVertex>();
             public ushort[] I = Array.Empty<ushort>();
             public int VCount, ICount;
@@ -556,7 +558,7 @@ namespace Anim2D
             var d = slot.ShapeDrawn as ShapeDrawn ?? (ShapeDrawn)(slot.ShapeDrawn = new ShapeDrawn());
             uint tintKey = tint.Pack();
             int stamp = clipping ? _clipStamp : 0, blendKey = (int)slot.Data.Blend;
-            if (d.Mesh == mesh && d.A == bone.A && d.B == bone.B && d.C == bone.C && d.D == bone.D && d.X == bone.WorldX && d.Y == bone.WorldY
+            if (d.Mesh == mesh && d.MeshStamp == mesh.Stamp && d.A == bone.A && d.B == bone.B && d.C == bone.C && d.D == bone.D && d.X == bone.WorldX && d.Y == bone.WorldY
                 && d.Tint == tintKey && d.Stamp == stamp && d.Blend == blendKey)
             {
                 Replay(d, slot);
@@ -576,7 +578,7 @@ namespace Anim2D
             int shift = v0 - runStart;
             for (int i = 0; i < d.ICount; i++) d.I[i] = (ushort)(_indices[i0 + i] - shift);
             d.Mesh = mesh; d.A = bone.A; d.B = bone.B; d.C = bone.C; d.D = bone.D; d.X = bone.WorldX; d.Y = bone.WorldY;
-            d.Tint = tintKey; d.Stamp = stamp; d.Blend = blendKey; d.Clipped = ClippedTriangles - clipped0;
+            d.Tint = tintKey; d.Stamp = stamp; d.Blend = blendKey; d.Clipped = ClippedTriangles - clipped0; d.MeshStamp = mesh.Stamp;
         }
 
         void Replay(ShapeDrawn d, SkeletonSlot slot)
@@ -626,8 +628,8 @@ namespace Anim2D
             if (plain)
             {
                 // untinted (the usual case): the colours packed when the shape was built are copied as they are
-                mesh.PackedLights.CopyTo(_vpacked, 0);
-                mesh.PackedDarks.CopyTo(_dpacked, 0);
+                mesh.PackedLights.AsSpan(0, n).CopyTo(_vpacked);
+                mesh.PackedDarks.AsSpan(0, n).CopyTo(_dpacked);
             }
             else
                 for (int i = 0; i < n; i++)

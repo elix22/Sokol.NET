@@ -11,7 +11,17 @@ namespace Anim2D
             o.U8((byte)s.Kind); o.F32(s.X); o.F32(s.Y); o.F32(s.Rotation); o.F32(s.Width); o.F32(s.Height); o.F32(s.CornerRadius);
             o.I32(s.Sides); o.F32(s.InnerRadius); o.F32(s.Opacity);
             o.U32((uint)s.Contours.Count);
-            foreach (var c in s.Contours) { o.U8(c.Closed ? (byte)1 : (byte)0); o.U32((uint)c.Knots.Length); foreach (var k in c.Knots) o.F32(k); }
+            foreach (var c in s.Contours)
+            {
+                // flags: 1 closed, 2 bone weights follow the knots
+                bool weighted = c.Bones != null && c.Weights != null;
+                o.U8((byte)((c.Closed ? 1 : 0) | (weighted ? 2 : 0))); o.U32((uint)c.Knots.Length); foreach (var k in c.Knots) o.F32(k);
+                if (weighted)
+                {
+                    o.U32((uint)c.Bones!.Length); foreach (var b in c.Bones) o.U32((uint)b);
+                    o.U32((uint)c.Weights!.Length); foreach (var w in c.Weights) o.F32(w);
+                }
+            }
             o.U32((uint)s.Fills.Count);
             foreach (var f in s.Fills)
             {
@@ -50,11 +60,22 @@ namespace Anim2D
             uint nc = r.Count();
             for (int i = 0; i < nc; i++)
             {
-                var c = new ShapeContour { Closed = r.U8() != 0 };
+                byte flags = r.U8();
+                if (flags > 3) throw new InvalidDataException("damaged shape");
+                var c = new ShapeContour { Closed = (flags & 1) != 0 };
                 uint nk = r.Count();
                 if (nk % 6 != 0) throw new InvalidDataException("damaged shape");
                 c.Knots = new float[nk];
                 for (int k = 0; k < nk; k++) c.Knots[k] = r.F32();
+                if ((flags & 2) != 0)
+                {
+                    uint nb = r.Count();
+                    c.Bones = new int[nb];
+                    for (int k = 0; k < nb; k++) c.Bones[k] = (int)r.U32();
+                    uint nw = r.Count();
+                    c.Weights = new float[nw];
+                    for (int k = 0; k < nw; k++) c.Weights[k] = r.F32();
+                }
                 s.Contours.Add(c);
             }
             uint nf = r.Count();

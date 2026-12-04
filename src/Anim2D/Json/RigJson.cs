@@ -489,7 +489,12 @@ namespace Anim2D
                     return path;
                 }
                 case "shape":
-                    return ReadShape(e, name);
+                {
+                    var shape = ReadShape(e, name);
+                    foreach (var c in shape.Contours)
+                        if (!c.ValidWeights(data.Bones.Count)) throw new InvalidDataException($"shape '{name}': damaged bone weights");
+                    return shape;
+                }
                 case "point":
                     return new PointAttachment(name) { X = Float(e, "x", 0), Y = Float(e, "y", 0), Rotation = Float(e, "rotation", 0) };
                 case "nested":
@@ -699,6 +704,8 @@ namespace Anim2D
                     }
                 }
             }
+
+            ReadShapeKeys(ae, data, anim);
 
             if (ae.TryGetProperty("drawOrder", out var dor) && dor.GetArrayLength() > 0)
             {
@@ -1164,6 +1171,7 @@ namespace Anim2D
             var groupTls = new List<DrawOrderGroupTimeline>();
             var soloTls = new List<SoloTimeline>();
             var deforms = new List<DeformTimeline>(); var seqs = new List<SequenceTimeline>();
+            var shapeTls = new List<Timeline>();
             foreach (var t in a.Timelines)
             {
                 switch (t)
@@ -1175,6 +1183,7 @@ namespace Anim2D
                     case DrawOrderTimeline d: dot = d; break;
                     case DeformTimeline df: deforms.Add(df); break;
                     case SequenceTimeline sq: seqs.Add(sq); break;
+                    case ShapeTimeline or ShapePathTimeline: shapeTls.Add(t); break;
                     case EventTimeline e: evt = e; break;
                     case ConstraintTimeline cv: Add(conTls, cv.ConstraintIndex, t); break;
                     case PhysicsResetTimeline pr when pr.ConstraintIndex < 0: allReset = pr; break;
@@ -1322,6 +1331,7 @@ namespace Anim2D
                     w2.WriteEndObject();
                 }
             });
+            WriteShapeKeys(w, shapeTls, owners);
 
             if (dot != null)
             {

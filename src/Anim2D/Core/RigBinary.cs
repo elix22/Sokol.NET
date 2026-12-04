@@ -249,7 +249,7 @@ namespace Anim2D
             o.U8(1); o.U32((uint)seq.Regions.Length); o.I32(seq.Start); o.I32(seq.Digits); o.I32(seq.SetupIndex);
         }
 
-        enum TL : byte { Bone, Inherit, Color, Attachment, DrawOrder, Event, Deform, Sequence, Constraint, PhysicsReset, Nested, DrawOrderGroup, Solo }
+        enum TL : byte { Bone, Inherit, Color, Attachment, DrawOrder, Event, Deform, Sequence, Constraint, PhysicsReset, Nested, DrawOrderGroup, Solo, Shape, ShapePath }
 
         static void WriteTimeline(Out o, Timeline t, SkeletonData d, StringTable st, Dictionary<Attachment, (int skin, int slot, string name)> owners)
         {
@@ -271,6 +271,36 @@ namespace Anim2D
                         if (df.Progress.Curves[k] == CurveType.Bezier && k < df.KeyCount - 1)
                         {
                             df.Progress.TryGetBezier(k, 0, out var t1, out var v1, out var t2, out var v2);
+                            o.F32(t1); o.F32(v1); o.F32(t2); o.F32(v2);
+                        }
+                    }
+                    break;
+                }
+                case ShapeTimeline sh:
+                {
+                    o.U8((byte)TL.Shape);
+                    var (sk, sl, nm) = owners[sh.Attachment];
+                    o.U32((uint)sk); o.U32((uint)sl); o.Str(nm, st);
+                    o.U8((byte)sh.Property); o.U32((uint)sh.Index);
+                    WriteCurveKeys(o, sh);
+                    break;
+                }
+                case ShapePathTimeline sp:
+                {
+                    o.U8((byte)TL.ShapePath);
+                    var (sk, sl, nm) = owners[sp.Attachment];
+                    o.U32((uint)sk); o.U32((uint)sl); o.Str(nm, st);
+                    o.U32((uint)sp.KeyCount);
+                    for (int k = 0; k < sp.KeyCount; k++)
+                    {
+                        o.F32(sp.Times[k]);
+                        var off = sp.Offsets[k];
+                        o.U8(off == null ? (byte)0 : (byte)1);
+                        if (off != null) foreach (var v in off) o.F32(v);
+                        o.U8((byte)sp.Progress.Curves[k]);
+                        if (sp.Progress.Curves[k] == CurveType.Bezier && k < sp.KeyCount - 1)
+                        {
+                            sp.Progress.TryGetBezier(k, 0, out var t1, out var v1, out var t2, out var v2);
                             o.F32(t1); o.F32(v1); o.F32(t2); o.F32(v2);
                         }
                     }
@@ -515,7 +545,11 @@ namespace Anim2D
                         result = poly;
                     }
                     else if (type == 13)
-                        result = ReadShape(ref r, r.Str() ?? placeholder);
+                    {
+                        var shape = ReadShape(ref r, r.Str() ?? placeholder);
+                        foreach (var c in shape.Contours) if (!c.ValidWeights(d.Bones.Count)) throw new InvalidDataException("damaged shape weights");
+                        result = shape;
+                    }
                     else if (type == 5)
                         result = new PointAttachment(r.Str() ?? placeholder) { X = r.F32(), Y = r.F32(), Rotation = r.F32() };
                     else if (type is 9 or 10)
@@ -838,6 +872,40 @@ namespace Anim2D
                         float time = r.F32();
                         float[]? offs = null;
                         if (r.U8() != 0) { offs = new float[mesh.DeformLength]; for (int q = 0; q < offs.Length; q++) offs[q] = r.F32(); }
+                        byte c = r.U8();
+                        if (c > (byte)CurveType.ElasticInOut) throw new InvalidDataException("unknown curve type");
+                        t.SetKey(k, time, offs, (CurveType)c);
+                        if (c == (byte)CurveType.Bezier && k < n - 1) beziers.Add((k, r.F32(), r.F32(), r.F32(), r.F32()));
+                    }
+                    foreach (var b in beziers) t.Progress.SetBezier(b.k, 0, b.t1, b.v1, b.t2, b.v2);
+                    return t;
+                }
+                case TL.Shape:
+                {
+                    var att = OwnedAttachment(ref r, d);
+                    if (att.att is not ShapeAttachment shape) throw new InvalidDataException("shape keys on a non-shape");
+                    byte prop = r.U8();
+                    uint index = r.U32();
+                    if (prop > (byte)ShapeProperty.StrokeDashOffset || ShapeChannels.Start(shape, (ShapeProperty)prop, (int)Math.Min(index, int.MaxValue)) < 0)
+                        throw new InvalidDataException("damaged shape timeline");
+                    int n = r.KeyCount();
+                    var t = new ShapeTimeline(n, att.slot, shape, (ShapeProperty)prop, (int)index);
+                    ReadCurveKeys(ref r, t, n);
+                    return t;
+                }
+                case TL.ShapePath:
+                {
+                    var att = OwnedAttachment(ref r, d);
+                    if (att.att is not ShapeAttachment shape) throw new InvalidDataException("path keys on a non-shape");
+                    int n = r.KeyCount();
+                    var t = new ShapePathTimeline(n, att.slot, shape);
+                    int len = t.Length;
+                    var beziers = new List<(int k, float t1, float v1, float t2, float v2)>();
+                    for (int k = 0; k < n; k++)
+                    {
+                        float time = r.F32();
+                        float[]? offs = null;
+                        if (r.U8() != 0) { offs = new float[len]; for (int q = 0; q < len; q++) offs[q] = r.F32(); }
                         byte c = r.U8();
                         if (c > (byte)CurveType.ElasticInOut) throw new InvalidDataException("unknown curve type");
                         t.SetKey(k, time, offs, (CurveType)c);
