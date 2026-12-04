@@ -89,9 +89,15 @@ public class BatchTests
         using var batch = new SkeletonBatch(4);
         var list = new DrawList { PixelsPerUnit = 2 };
         for (int f = 0; f < 60; f++) { batch.Update(crowd, 1 / 60f); list.Clear(); batch.Draw(crowd, list); }
-        long a0 = GC.GetTotalAllocatedBytes(true);
-        for (int f = 0; f < 300; f++) { batch.Update(crowd, 1 / 60f); list.Clear(); batch.Draw(crowd, list); }
-        long per = (GC.GetTotalAllocatedBytes(true) - a0) / 300;
+        // Counted on every thread of the process: the test runner's own threads may allocate once in a while, so the
+        // quietest of three windows is judged (garbage made per frame shows in every window).
+        long per = long.MaxValue;
+        for (int w = 0; w < 3; w++)
+        {
+            long a0 = GC.GetTotalAllocatedBytes(true);
+            for (int f = 0; f < 100; f++) { batch.Update(crowd, 1 / 60f); list.Clear(); batch.Draw(crowd, list); }
+            per = Math.Min(per, (GC.GetTotalAllocatedBytes(true) - a0) / 100);
+        }
         Assert.True(per < 16, $"{per} bytes a frame across all threads");
     }
 }
