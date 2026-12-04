@@ -333,18 +333,64 @@ namespace Anim2D
 
         // ── Fill: bands between every vertex and crossing height, filled where the rule says inside ──
 
-        struct Edge { public float X0, Y0, X1, Y1; public int Dir; public readonly float At(float y) => X0 + (y - Y0) * (X1 - X0) / (Y1 - Y0); }
+        // an edge's x at height y: exactly its end points at its ends, so corners there meet the outline's own points
+        struct Edge { public float X0, Y0, X1, Y1; public int Dir; public readonly float At(float y) => y == Y0 ? X0 : y == Y1 ? X1 : X0 + (y - Y0) * (X1 - X0) / (Y1 - Y0); }
 
-        void Trapezoid(in Edge l, in Edge r, float ya, float yb)
+        // a band fill's corners: one vertex per place, shared by the trapezoids that meet there and by the smooth edge's
+        // inner ring (the outline's points are corners too)
+        readonly Dictionary<Vector2, int> _corners = new();
+
+        int Corner(List<Edge> edges, int e, float y)
+        {
+            var at = new Vector2(edges[e].At(y), y);
+            if (_corners.TryGetValue(at, out int v)) return v;
+            v = Add(at, 1);
+            _corners[at] = v;
+            return v;
+        }
+
+        void Trapezoid(List<Edge> edges, int l, int r, float ya, float yb)
         {
             if (yb - ya < 1e-7f) return;
-            int v0 = Add(new Vector2(l.At(ya), ya), 1), v1 = Add(new Vector2(r.At(ya), ya), 1);
-            int v2 = Add(new Vector2(r.At(yb), yb), 1), v3 = Add(new Vector2(l.At(yb), yb), 1);
+            int v0 = Corner(edges, l, ya), v1 = Corner(edges, r, ya);
+            int v2 = Corner(edges, r, yb), v3 = Corner(edges, l, yb);
             Tri(v0, v1, v2); Tri(v2, v3, v0);
         }
 
         void Fill(List<(List<Vector2> pts, bool closed)> lines, FillRule rule, float fringe)
         {
+            // Outlines that touch no other outline of the shape (spots, letters, separate parts) are islands: inside each
+            // the fill rule makes no difference, so each is filled from its own corners, which its smooth edge shares - far
+            // fewer vertices than bands. The rest (holes, crossings) are filled together by bands.
+            if (lines.Count > 1)
+            {
+                var rest = new List<(List<Vector2> pts, bool closed)>();
+                var one = new List<(List<Vector2> pts, bool closed)>(1);
+                var box = new (float x0, float y0, float x1, float y1)[lines.Count];
+                for (int i = 0; i < lines.Count; i++)
+                {
+                    float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+                    foreach (var q in lines[i].pts) { x0 = MathF.Min(x0, q.X); x1 = MathF.Max(x1, q.X); y0 = MathF.Min(y0, q.Y); y1 = MathF.Max(y1, q.Y); }
+                    box[i] = (x0, y0, x1, y1);
+                }
+                for (int i = 0; i < lines.Count; i++)
+                {
+                    var pts = lines[i].pts;
+                    bool alone = pts.Count >= 3 && pts.Count <= 4000;
+                    for (int j = 0; j < lines.Count && alone; j++)
+                        alone = j == i || box[j].x1 < box[i].x0 || box[j].x0 > box[i].x1 || box[j].y1 < box[i].y0 || box[j].y0 > box[i].y1;
+                    if (alone && Simple(pts))
+                    {
+                        one.Clear(); one.Add(lines[i]);
+                        int c = VertexCount;
+                        EarFill(pts);
+                        AddFringe(one, rule, fringe, c);
+                    }
+                    else rest.Add(lines[i]);
+                }
+                if (rest.Count == 0) return;
+                lines = rest;
+            }
             int corners = Inside(lines, rule);
             AddFringe(lines, rule, fringe, corners);
         }
@@ -376,6 +422,7 @@ namespace Anim2D
                 if (side != 0) normals.Add((pts, nrm));
             }
             Inside(inner, rule);
+            _corners.Clear();
             foreach (var (pts, nrm) in normals)
             {
                 int n = pts.Count, first = VertexCount;
@@ -428,6 +475,7 @@ namespace Anim2D
                     if (Cross(e, edges[j], out float y)) ys.Add(y);
             }
             ys.Sort();
+            _corners.Clear();
             // A sweep down the bands. Between two neighbouring edges that bound the inside, a region stays open while the
             // same two edges bound it, and becomes one trapezoid when either changes: vertices come from the outline's own
             // corners and crossings, not from every band times every edge.
@@ -466,10 +514,10 @@ namespace Anim2D
                 }
                 closing.Clear();
                 foreach (var kv in open) if (!seen.Contains(kv.Key)) closing.Add(kv.Key);
-                foreach (var k in closing) { Trapezoid(edges[k.l], edges[k.r], open[k], ya); open.Remove(k); }
+                foreach (var k in closing) { Trapezoid(edges, k.l, k.r, open[k], ya); open.Remove(k); }
                 last = yb;
             }
-            foreach (var kv in open) Trapezoid(edges[kv.Key.l], edges[kv.Key.r], kv.Value, last);
+            foreach (var kv in open) Trapezoid(edges, kv.Key.l, kv.Key.r, kv.Value, last);
             return -1;
         }
 
@@ -499,20 +547,25 @@ namespace Anim2D
                 float side = OutwardSide(pts, lines, rule);
                 if (side == 0) continue;
                 int n = pts.Count;
-                int first = VertexCount;
+                if (_ring.Length < n * 2) _ring = new int[n * 2];
                 for (int i = 0; i < n; i++)
                 {
                     var nrm = VertexNormal(pts[(i + n - 1) % n], pts[i], pts[(i + 1) % n]) * side;
-                    Add(pts[i], 1);
-                    Add(pts[i] + nrm * fringe, 0);
+                    // the inner point: the fill's corner already there (bands), or a new one
+                    _ring[i * 2] = _corners.TryGetValue(pts[i], out int c) ? c : Add(pts[i], 1);
+                    _ring[i * 2 + 1] = Add(pts[i] + nrm * fringe, 0);
                 }
                 for (int i = 0; i < n; i++)
                 {
-                    int a = first + i * 2, b = first + (i + 1) % n * 2;
-                    Tri(a, a + 1, b + 1); Tri(b + 1, b, a);
+                    int j = (i + 1) % n;
+                    int a = _ring[i * 2], ao = _ring[i * 2 + 1], b = _ring[j * 2], bo = _ring[j * 2 + 1];
+                    Tri(a, ao, bo); Tri(bo, b, a);
                 }
             }
+            _corners.Clear();
         }
+
+        int[] _ring = new int[64];
 
         /// <summary>No two edges of the closed outline cross (neighbours share a corner and are not tested).</summary>
         static bool Simple(List<Vector2> p)
@@ -670,8 +723,14 @@ namespace Anim2D
                 var m = Vector2.Normalize(new Vector2(-d0.Y, d0.X) + new Vector2(-d1.Y, d1.X));
                 return m / Vector2.Dot(m, segNormal);
             }
-            // At a smooth point the four side vertices (outer fringe, left, right, outer fringe) are made once and shared by
-            // both segments; at a corner each segment has its own.
+            // At a smooth point the side vertices are made once and shared by both segments; at a corner each segment has
+            // its own. A stroke wider than two pixels: four (outer fringe, left, right, outer fringe). A thin one: three - the
+            // fringes and a middle row whose strength keeps the line's weight (its two sides would lie under a pixel apart).
+            bool thin = left + right <= 2 * px;
+            float centre = (left - right) / 2;                      // the middle row's offset (inside / outside strokes)
+            // a wide stroke's profile holds width + one pixel of ink across it; a tent of full strength holds as much when its
+            // fringes lie width + one pixel from the middle: the line keeps its weight
+            float reach = left + right + px;
             var shared = new int[n];
             Array.Fill(shared, -1);
             int Side(int i, Vector2 nl)
@@ -680,8 +739,17 @@ namespace Anim2D
                 if (smooth && shared[i] >= 0) return shared[i];
                 var m = Offset(i, nl);
                 var at = p[i];
-                int v = Add(at + m * (left + px), 0);
-                Add(at + m * left, 1); Add(at - m * right, 1); Add(at - m * (right + px), 0);
+                int v;
+                if (thin)
+                {
+                    v = Add(at + m * (centre + reach), 0);
+                    Add(at + m * centre, 1); Add(at + m * (centre - reach), 0);
+                }
+                else
+                {
+                    v = Add(at + m * (left + px), 0);
+                    Add(at + m * left, 1); Add(at - m * right, 1); Add(at - m * (right + px), 0);
+                }
                 if (smooth) shared[i] = v;
                 return v;
             }
@@ -694,6 +762,13 @@ namespace Anim2D
                 d = Vector2.Normalize(d);
                 var nl = new Vector2(-d.Y, d.X);
                 int sa = Side(i, nl), sb = Side(ib, nl);
+                if (thin)
+                {
+                    // fringe, middle, fringe: two strips
+                    Tri(sa, sb, sb + 1); Tri(sb + 1, sa + 1, sa);
+                    Tri(sa + 1, sb + 1, sb + 2); Tri(sb + 2, sa + 2, sa + 1);
+                    continue;
+                }
                 int fla = sa, la = sa + 1, ra = sa + 2, fra = sa + 3, flb = sb, lb = sb + 1, rb = sb + 2, frb = sb + 3;
                 Tri(la, lb, rb); Tri(rb, ra, la);
                 // smooth edges on both sides

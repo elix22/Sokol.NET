@@ -312,4 +312,19 @@ public class SvgTests
         Assert.Equal(m.VertexCount, VectorMesh.Build(circle, 1).VertexCount);   // 0.2 px: left out
         Assert.True(VectorMesh.Build(circle, 2).VertexCount > 2 * VectorMesh.Flatten(circle.Outline()[0], 0.15f).Count + 2);   // 0.4 px: drawn
     }
+
+    [Fact]
+    public void Band_fills_share_their_corners_and_separate_spots_fill_from_their_own()
+    {
+        // a ring (a hole: bands) - each outline point is used once by the fill and the smooth edge
+        var ring = Only("<path fill-rule='evenodd' d='M0 0h100v100h-100z M30 30h40v40h-40z'/>");
+        var m = VectorMesh.Build(ring, 1);
+        Assert.Equal(100 * 100 - 40 * 40, Area(ring), 2f);
+        Assert.True(m.VertexCount <= 8 * 2 + 4, $"8 outline points: inner ring shared with the bands' corners ({m.VertexCount})");
+        // five separate squares in one path: each filled from its corners (2 vertices a point), as one would be alone
+        var d = string.Concat(Enumerable.Range(0, 5).Select(i => $"M{i * 30} 0h20v20h-20z "));
+        var spots = Only($"<path d='{d}'/>");
+        Assert.Equal(5 * 20 * 20, Area(spots), 2f);
+        Assert.Equal(5 * 4 * 2, VectorMesh.Build(spots, 1).VertexCount);
+    }
 }
