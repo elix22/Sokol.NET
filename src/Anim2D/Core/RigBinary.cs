@@ -22,6 +22,7 @@ namespace Anim2D
         static ReadOnlySpan<byte> Magic => "A2DB"u8;
         const uint TagStrings = 0x53525453; // "STRS"
         const uint TagSkeleton = 0x4c454b53; // "SKEL"
+        const uint TagLights = 0x4554494c;   // "LITE": 2D lights (plan M12): ambient, the lit slots, the lights
         const uint TagGlow = 0x574f4c47;     // "GLOW": the slots that glow (plan M12): u32 count, { u32 slot, f32 glow, f32 radius }
 
         // ── Writing ──────────────────────────────────────────────────────────────────────────────────────
@@ -31,6 +32,24 @@ namespace Anim2D
             var strings = new StringTable();
             var skel = new Out();
             WriteSkeleton(skel, data, strings);
+            // the lights section's names join the string table, so it is made before the table is written
+            Out? lite = null;
+            int litSlots = 0;
+            foreach (var s in data.Slots) if (s.Lit) litSlots++;
+            if (litSlots > 0 || data.Lights.Count > 0)
+            {
+                lite = new Out();
+                lite.Color(data.Ambient);
+                lite.U32((uint)litSlots); foreach (var s in data.Slots) if (s.Lit) lite.U32((uint)s.Index);
+                lite.U32((uint)data.Lights.Count);
+                foreach (var l in data.Lights)
+                {
+                    lite.Str(l.Name, strings); lite.U32((uint)l.Bone.Index); lite.U8((byte)l.Kind); lite.Color(l.Color);
+                    lite.F32(l.X); lite.F32(l.Y); lite.F32(l.Rotation); lite.F32(l.Intensity); lite.F32(l.Radius); lite.F32(l.Falloff);
+                    lite.F32(l.Cone); lite.F32(l.Softness); lite.F32(l.Height);
+                }
+            }
+
 
             var strs = new Out();
             strs.U32((uint)strings.List.Count);
@@ -55,14 +74,17 @@ namespace Anim2D
             var file = new Out();
             file.Bytes(Magic);
             file.U16(FormatVersion); file.U16(1);
-            uint sections = glow == null ? 2u : 3u;
+            uint sections = 2u + (glow == null ? 0u : 1u) + (lite == null ? 0u : 1u);
             file.U32(sections);
             uint headerEnd = 4 + 2 + 2 + 4 + sections * 12;
             file.U32(TagStrings); file.U32(headerEnd); file.U32((uint)strs.Length);
             file.U32(TagSkeleton); file.U32(headerEnd + (uint)strs.Length); file.U32((uint)skel.Length);
-            if (glow != null) { file.U32(TagGlow); file.U32(headerEnd + (uint)strs.Length + (uint)skel.Length); file.U32((uint)glow.Length); }
+            uint at = headerEnd + (uint)strs.Length + (uint)skel.Length;
+            if (glow != null) { file.U32(TagGlow); file.U32(at); file.U32((uint)glow.Length); at += (uint)glow.Length; }
+            if (lite != null) { file.U32(TagLights); file.U32(at); file.U32((uint)lite.Length); }
             file.Bytes(strs.Span); file.Bytes(skel.Span);
             if (glow != null) file.Bytes(glow.Span);
+            if (lite != null) file.Bytes(lite.Span);
             return file.ToArray();
         }
 
@@ -453,7 +475,7 @@ namespace Anim2D
             uint count = BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..]);
             if (count > 64 || 12 + count * 12 > bytes.Length) throw new InvalidDataException("damaged section table");
 
-            ReadOnlySpan<byte> strs = default, skel = default, glowSection = default;
+            ReadOnlySpan<byte> strs = default, skel = default, glowSection = default, liteSection = default;
             for (int i = 0; i < count; i++)
             {
                 var e = bytes.Slice(12 + i * 12, 12);
@@ -464,6 +486,7 @@ namespace Anim2D
                 if (tag == TagStrings) strs = bytes.Slice((int)off, (int)len);
                 else if (tag == TagSkeleton) skel = bytes.Slice((int)off, (int)len);
                 else if (tag == TagGlow) glowSection = bytes.Slice((int)off, (int)len);
+                else if (tag == TagLights) liteSection = bytes.Slice((int)off, (int)len);
             }
             if (skel.IsEmpty) throw new InvalidDataException("no skeleton section");
 
@@ -804,6 +827,26 @@ namespace Anim2D
                     if (sl.PendingIndex < 0 || sl.PendingIndex >= d.Animations.Count) throw new InvalidDataException("damaged slider animation");
                     sl.Animation = d.Animations[sl.PendingIndex];
                 }
+            if (!liteSection.IsEmpty)
+            {
+                var g = new In(liteSection) { Strings = strings };
+                d.Ambient = g.Color();
+                uint lit = g.U32();
+                if (lit > (uint)d.Slots.Count) throw new InvalidDataException("damaged lights section");
+                for (uint i = 0; i < lit; i++) { int si2 = (int)g.U32(); if (si2 < 0 || si2 >= d.Slots.Count) throw new InvalidDataException("damaged lights section"); d.Slots[si2].Lit = true; }
+                uint nl = g.U32();
+                if (nl > 4096) throw new InvalidDataException("damaged lights section");
+                for (uint i = 0; i < nl; i++)
+                {
+                    string lname = g.Str() ?? "light";
+                    int bi = (int)g.U32();
+                    if (bi < 0 || bi >= d.Bones.Count) throw new InvalidDataException("damaged lights section");
+                    var l = new LightData(lname, d.Bones[bi]) { Kind = g.U8() == 1 ? LightKind.Spot : LightKind.Point, Color = g.Color() };
+                    l.X = g.F32(); l.Y = g.F32(); l.Rotation = g.F32(); l.Intensity = g.F32(); l.Radius = g.F32(); l.Falloff = g.F32();
+                    l.Cone = g.F32(); l.Softness = g.F32(); l.Height = g.F32();
+                    d.Lights.Add(l);
+                }
+            }
             if (!glowSection.IsEmpty)
             {
                 var g = new In(glowSection);

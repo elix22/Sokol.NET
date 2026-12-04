@@ -42,6 +42,8 @@ namespace Anim2D
         public int LayerKey;
         /// <summary>The slot's glow (plan M12, <see cref="SlotData.Glow"/>) and its reach in pixels; its runs share a LayerKey.</summary>
         public float Glow, GlowRadius;
+        /// <summary>The slot is lit (plan M12, <see cref="SlotData.Lit"/>): drawn with the batch's lights.</summary>
+        public bool Lit;
         /// <summary>
         /// A particle effect drawn in this place (plan M12): the effects host's playing effect
         /// (<see cref="ParticleEffects.Host"/>); the run has no vertices. The renderer hands it to its effects drawer.
@@ -90,7 +92,7 @@ namespace Anim2D
             int last = _runs.Count - 1;
             if (last < 0) return false;
             var r = _runs[last];
-            return r.Block == null && r.Effect == null && r.Page == page && r.Blend == blend && r.LayerKey == _layerKey && r.VertexCount + vertices <= MaxVerticesPerRun
+            return r.Block == null && r.Effect == null && r.Page == page && r.Blend == blend && r.LayerKey == _layerKey && r.Lit == _lit && r.VertexCount + vertices <= MaxVerticesPerRun
                 && r.Scissor == _scissorOn && (!_scissorOn || (r.ScissorX0 == _sx0 && r.ScissorY0 == _sy0 && r.ScissorX1 == _sx1 && r.ScissorY1 == _sy1));
         }
         public ReadOnlySpan<DrawVertex> Vertices => _vertices.AsSpan(0, VertexCount);
@@ -99,7 +101,7 @@ namespace Anim2D
         /// <summary>The runs as a span: walked with an index each frame (no enumerator, no garbage).</summary>
         public ReadOnlySpan<DrawRun> RunSpan => System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_runs);
 
-        public void Clear() { VertexCount = 0; IndexCount = 0; ClippedTriangles = 0; Culled = 0; StaticVertices = 0; _runs.Clear(); }
+        public void Clear() { VertexCount = 0; IndexCount = 0; ClippedTriangles = 0; Culled = 0; StaticVertices = 0; _runs.Clear(); ClearLights(); }
 
         /// <summary>
         /// Untinted, unclipped vector shapes go as <see cref="StaticBlock"/> runs (bone space, a transform each) instead of
@@ -183,6 +185,7 @@ namespace Anim2D
         /// <summary>Appends another list's triangles after this one's (runs that match are joined), for lists filled in parallel.</summary>
         public void Append(DrawList other)
         {
+            AppendLights(other);
             StaticVertices += other.StaticVertices;
             if (other._runs.Count == 0) { Culled += other.Culled; return; }
             EnsureCapacity(VertexCount + other.VertexCount, IndexCount + other.IndexCount);
@@ -198,11 +201,11 @@ namespace Anim2D
                 }
                 int runIndex = _runs.Count - 1;
                 if (runIndex < 0 || _runs[runIndex].Block != null || _runs[runIndex].Effect != null || _runs[runIndex].Page != src.Page || _runs[runIndex].Blend != src.Blend
-                    || _runs[runIndex].LayerKey != src.LayerKey || _runs[runIndex].VertexCount + src.VertexCount > MaxVerticesPerRun
+                    || _runs[runIndex].LayerKey != src.LayerKey || _runs[runIndex].Lit != src.Lit || _runs[runIndex].VertexCount + src.VertexCount > MaxVerticesPerRun
                     || _runs[runIndex].Scissor != src.Scissor || _runs[runIndex].ScissorX0 != src.ScissorX0 || _runs[runIndex].ScissorY0 != src.ScissorY0
                     || _runs[runIndex].ScissorX1 != src.ScissorX1 || _runs[runIndex].ScissorY1 != src.ScissorY1)
                 {
-                    _runs.Add(new DrawRun { Page = src.Page, Blend = src.Blend, VertexStart = VertexCount, IndexStart = IndexCount, Layer = src.Layer, LayerKey = src.LayerKey, Glow = src.Glow, GlowRadius = src.GlowRadius,
+                    _runs.Add(new DrawRun { Page = src.Page, Blend = src.Blend, VertexStart = VertexCount, IndexStart = IndexCount, Layer = src.Layer, LayerKey = src.LayerKey, Glow = src.Glow, GlowRadius = src.GlowRadius, Lit = src.Lit,
                         Scissor = src.Scissor, ScissorX0 = src.ScissorX0, ScissorY0 = src.ScissorY0, ScissorX1 = src.ScissorX1, ScissorY1 = src.ScissorY1 });
                     runIndex++;
                 }
@@ -257,6 +260,7 @@ namespace Anim2D
 
         public void Add(SkeletonInstance skeleton)
         {
+            GatherLights(skeleton);
             float[] quad = _quad, quadUv = _quadUv, offs = _offs;
             SlotData? clipEnd = null;
             bool clipping = false;
@@ -276,6 +280,7 @@ namespace Anim2D
                 // a glowing slot: runs of its own (the renderer blurs them into its glow)
                 if (slot.Data.Glow > 0) { _glow = slot.Data.Glow; _glowRadius = slot.Data.GlowRadius; if (_layerKey == 0) _layerKey = System.Threading.Interlocked.Increment(ref _layerKeys); }
                 else _glow = 0;
+                _lit = slot.Data.Lit;
                 bool hadScissor = _scissorOn;
                 LayoutScissor(skeleton, slot);
                 // a clipped slot never joins a static block (its clip moves with the scrolling)
@@ -354,7 +359,7 @@ namespace Anim2D
                         var tint = skeleton.Color * slot.Color;
                         // untinted: gathered into a static block (culled as a whole when it is flushed); under a clip, the
                         // shape cut in its own bone space (kept while the clip keeps its place relative to the bone)
-                        if (StaticShapes && !shape.IsLive && !_scissorOn && slot.Data.Glow <= 0 && tint.R == 1 && tint.G == 1 && tint.B == 1 && tint.A == 1 && slot.Data.Blend is not SlotBlend.Additive and <= SlotBlend.Screen
+                        if (StaticShapes && !shape.IsLive && !_scissorOn && slot.Data.Glow <= 0 && !slot.Data.Lit && tint.R == 1 && tint.G == 1 && tint.B == 1 && tint.A == 1 && slot.Data.Blend is not SlotBlend.Additive and <= SlotBlend.Screen
                             && (!clipping || _clipAtt is { Bones: null }))
                         {
                             var sm = shape.MeshFor(Density(slot.Bone));
@@ -496,7 +501,7 @@ namespace Anim2D
             }
             if (_seg.Count > 0) FlushSegment(ref bx0, ref by0, ref bx1, ref by1);
             _clipper.End();
-            _layerMode = SlotBlend.Normal; _layerKey = 0; _glow = 0;
+            _layerMode = SlotBlend.Normal; _layerKey = 0; _glow = 0; _lit = false;
             AddScrollBars(skeleton);
             _scissorOn = false;
             skeleton.DrawnBounds = bx0 <= bx1 ? new System.Numerics.Vector4(bx0, by0, bx1, by1) : default;
@@ -681,7 +686,7 @@ namespace Anim2D
             int runIndex = _runs.Count - 1;
             if (!JoinsLast(GradientRamps.Page, blend, d.VCount))
             {
-                _runs.Add(new DrawRun { Page = GradientRamps.Page, Blend = blend, VertexStart = VertexCount, IndexStart = IndexCount, Layer = _layerMode, LayerKey = _layerKey, Glow = _glow, GlowRadius = _glowRadius,
+                _runs.Add(new DrawRun { Page = GradientRamps.Page, Blend = blend, VertexStart = VertexCount, IndexStart = IndexCount, Layer = _layerMode, LayerKey = _layerKey, Glow = _glow, GlowRadius = _glowRadius, Lit = _lit,
                     Scissor = _scissorOn, ScissorX0 = _sx0, ScissorY0 = _sy0, ScissorX1 = _sx1, ScissorY1 = _sy1 });
                 runIndex++;
             }
@@ -818,7 +823,7 @@ namespace Anim2D
             int runIndex = _runs.Count - 1;
             if (!JoinsLast(page, blend, vcount))
             {
-                _runs.Add(new DrawRun { Page = page, Blend = blend, VertexStart = VertexCount, IndexStart = IndexCount, Layer = _layerMode, LayerKey = _layerKey, Glow = _glow, GlowRadius = _glowRadius,
+                _runs.Add(new DrawRun { Page = page, Blend = blend, VertexStart = VertexCount, IndexStart = IndexCount, Layer = _layerMode, LayerKey = _layerKey, Glow = _glow, GlowRadius = _glowRadius, Lit = _lit,
                     Scissor = _scissorOn, ScissorX0 = _sx0, ScissorY0 = _sy0, ScissorX1 = _sx1, ScissorY1 = _sy1 });
                 runIndex++;
             }

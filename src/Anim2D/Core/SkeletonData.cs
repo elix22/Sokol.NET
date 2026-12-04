@@ -47,6 +47,11 @@ namespace Anim2D
         public readonly Dictionary<string, Font> Fonts = new(StringComparer.Ordinal);
         /// <summary>Bones laid out as boxes (plan M10): rows, columns, grids, stacks, scrolling.</summary>
         public readonly List<LayoutData> Layouts = new();
+        /// <summary>Lights on bones (plan M12): they light the <see cref="SlotData.Lit"/> slots of every skeleton in the same batch.</summary>
+        public readonly List<LightData> Lights = new();
+        /// <summary>The light a lit slot gets where no light reaches it (white: as if unlit).</summary>
+        public Rgba Ambient = new(0.25f, 0.25f, 0.3f, 1f);
+        public LightData? FindLight(string name) { foreach (var l in Lights) if (l.Name == name) return l; return null; }
 
         public LayoutData? FindLayout(BoneData bone)
         {
@@ -119,6 +124,8 @@ namespace Anim2D
         public float Glow;
         /// <summary>How far the glow reaches, in screen pixels.</summary>
         public float GlowRadius = 16;
+        /// <summary>Lit (plan M12): the slot's pixels take the batch's lights (and the ambient where none reaches).</summary>
+        public bool Lit;
 
         public SlotData(int index, string name, BoneData bone)
         {

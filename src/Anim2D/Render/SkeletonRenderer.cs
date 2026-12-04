@@ -193,7 +193,7 @@ namespace Anim2D.Render
             _inBatch = true;
             _viewProj = viewProjection;
             _vpW = viewportWidth; _vpH = viewportHeight;
-            _layered = _uploaded = false;
+            _layered = _uploaded = _glowMade = false;
             _list.Clear();
             // Screen pixels per world unit, for vector shapes' curve detail and smooth edges (x axis of the view); a
             // perspective view (a skeleton in a 3D scene) has them measured at each bone instead.
@@ -275,6 +275,20 @@ namespace Anim2D.Render
             if (_list.Runs.Count == 0) return;
             if (!UploadBatch()) return;
             DrawRuns(0, _list.RunSpan.Length, canvas: false, frame);
+            if (_glowMade)
+            {
+                // the glow Prepare made (a batch without layers): added over the batch in the game's pass
+                _glowMade = false;
+                var (bx, by, bw, bh) = BaseScissor(false);
+                int gx0 = Math.Max(bx, ViewportX + _glowBox.x), gy0 = Math.Max(by, ViewportY + _glowBox.y);
+                int gx1 = Math.Min(bx + bw, ViewportX + _glowBox.x + _glowBox.w), gy1 = Math.Min(by + bh, ViewportY + _glowBox.y + _glowBox.h);
+                if (gx1 > gx0 && gy1 > gy0)
+                {
+                    sg_apply_scissor_rect(gx0, gy0, gx1 - gx0, gy1 - gy0, true);
+                    Pass(_glowA, _glowFinalPip, _linear, new Vector4(_glowGain, 2, _glowStep.X, _glowStep.Y), new Vector4(1, 1, 0, 0), new Vector4(0, 0, 1, 1));
+                    RestoreScissor(false);
+                }
+            }
         }
 
         /// <summary>
@@ -286,9 +300,16 @@ namespace Anim2D.Render
         {
             if (!_inBatch) throw new InvalidOperationException("Prepare called outside Begin/End");
             LayerRounds = 0; GlowPasses = 0;
-            if (_layered || !_list.HasLayers || !UploadBatch()) return;
+            if (_layered || _glowMade || !_list.HasLayers || !UploadBatch()) return;
             long frame = (long)SApp.sapp_frame_count();
             int w = Math.Max(1, (int)MathF.Round(_vpW)), h = Math.Max(1, (int)MathF.Round(_vpH));
+            if (!HasBlendLayers())
+            {
+                // only glow: the batch is drawn straight into the game's pass by End, the glow made now and added after it
+                EnsurePipelines();
+                _glowMade = MakeGlow(w, h, frame);
+                return;
+            }
             EnsureCanvas(w, h);
             var runs = _list.RunSpan;
             int ri = 0;
@@ -379,54 +400,128 @@ namespace Anim2D.Render
 
         /// <summary>
         /// The glow of the batch's glowing slots (plan M12), as a bloom: each drawn at its strength into a target of half the
-        /// canvas's size, blurred across and then down (9 taps each, a quarter of the largest reach apart), and added onto the
-        /// canvas over the whole batch. Three small passes and the canvas's pass opened again, however many slots glow.
+        /// canvas's size, then blurred as it is added onto the canvas over the whole batch, in the glowing slots' box only. One
+        /// small pass and the canvas's pass opened again, however many slots glow.
         /// Called with the canvas's pass open; leaves it open.
         /// </summary>
         void Bloom(int w, int h, long frame)
         {
+            sg_end_pass();
+            bool made = MakeGlow(w, h, frame);
+            BeginCanvas(_canvasA, false);
+            if (!made) return;
+            sg_apply_scissor_rect(_glowBox.x, _glowBox.y, _glowBox.w, _glowBox.h, true);
+            Pass(_glowA, _glowPip, _linear, new Vector4(_glowGain, 2, _glowStep.X, _glowStep.Y), new Vector4(1, 1, 0, 0), new Vector4(0, 0, 1, 1));
+            sg_apply_scissor_rect(0, 0, w, h, true);
+        }
+
+        /// <summary>
+        /// The batch's glow into _glowA, outside any pass: every glowing slot drawn at its strength into a target of half the
+        /// viewport's size (blurred when it is added, 13 taps out to half the largest reach). False: nothing glows in sight.
+        /// </summary>
+        bool MakeGlow(int w, int h, long frame)
+        {
             var runs = _list.RunSpan;
             float radius = 0, most = 0;
             for (int r = 0; r < runs.Length; r++) if (runs[r].Glow > 0) { radius = MathF.Max(radius, runs[r].GlowRadius); most = MathF.Max(most, runs[r].Glow); }
-            if (most <= 0) return;
+            if (most <= 0) return false;
+            // the glowing slots' pixels, grown by the reach: every glow pass and the sum stay in that box
+            int x0 = int.MaxValue, y0 = int.MaxValue, x1 = int.MinValue, y1 = int.MinValue;
+            for (int r = 0; r < runs.Length;)
+            {
+                if (runs[r].Glow <= 0) { r++; continue; }
+                int key = runs[r].LayerKey, end = r;
+                while (end < runs.Length && runs[end].LayerKey == key && runs[end].Glow > 0) end++;
+                if (PixelBox(r, end, w, h, out int bx, out int by, out int bw, out int bh))
+                { x0 = Math.Min(x0, bx); y0 = Math.Min(y0, by); x1 = Math.Max(x1, bx + bw); y1 = Math.Max(y1, by + bh); }
+                r = end;
+            }
+            if (x1 <= x0) return false;                             // nothing glowing in sight
+            int m = (int)MathF.Ceiling(radius * 2f) + 2;
+            x0 = Math.Max(0, x0 - m); y0 = Math.Max(0, y0 - m); x1 = Math.Min(w, x1 + m); y1 = Math.Min(h, y1 + m);
+            _glowBox = (x0, y0, x1 - x0, y1 - y0);
             int tw = (w + 1) / 2, th = (h + 1) / 2;
-            if (_glowA.Image.id == 0) { _glowA = MakeCanvas(tw, th, "a2d-glow-a"); _glowB = MakeCanvas(tw, th, "a2d-glow-b"); }
-            // the slots' pixels to the half-size target (its clip space covers the canvas's): the same clip, smaller pixels
-            float gain = MathF.Max(1f, most);                       // a strength over 1 is added at the end (8 bits a channel)
+            if (_glowA.Image.id == 0 || _glowW != tw || _glowH != th)
+            {
+                FreeGlow();
+                _glowA = MakeCanvas(tw, th, "a2d-glow");
+                _glowW = tw; _glowH = th;
+            }
+            _glowGain = MathF.Max(1f, most);                        // a strength over 1 is added at the end (8 bits a channel)
             GlowPasses++;
-            sg_end_pass();
             BeginCanvas(_glowA, true);
             for (int r = 0; r < runs.Length;)
             {
                 if (runs[r].Glow <= 0) { r++; continue; }
                 int key = runs[r].LayerKey, end = r;
                 while (end < runs.Length && runs[end].LayerKey == key && runs[end].Glow > 0) end++;
-                _drawScale = runs[r].Glow / gain;
+                _drawScale = runs[r].Glow / _glowGain;
                 DrawRuns(r, end, canvas: true, frame);
                 r = end;
             }
             _drawScale = 1f;
             sg_end_pass();
-            float step = MathF.Max(1f, radius) / 8f;              // a quarter of the reach, in half-size pixels
-            var whole = new Vector4(1, 1, 0, 0);
-            var same = new Vector4(0, 0, 1, 1);
-            BeginCanvas(_glowB, false, dontCare: true);
-            Pass(_glowA, _compPip, _linear, new Vector4(0, 2, step / tw, 0), whole, same);
-            sg_end_pass();
-            BeginCanvas(_glowA, false, dontCare: true);
-            Pass(_glowB, _compPip, _linear, new Vector4(0, 2, 0, step / th), whole, same);
-            sg_end_pass();
-            BeginCanvas(_canvasA, false);
-            Pass(_glowA, _glowPip, _linear, new Vector4(gain, 3, 0, 0), whole, same);
+            // the blur is done when the glow is added (one pass fewer for each blur on a tiled GPU)
+            float step = MathF.Max(1f, radius) / 6.5f;            // the outer ring at half the reach, in half-size pixels
+            _glowStep = new Vector2(step / tw, step / th);
+            return true;
+        }
+
+        bool HasBlendLayers()
+        {
+            var runs = _list.RunSpan;
+            for (int r = 0; r < runs.Length; r++) if (runs[r].Layer != SlotBlend.Normal) return true;
+            return false;
+        }
+
+        bool _glowMade;
+        (int x, int y, int w, int h) _glowBox;
+        Vector2 _glowStep;
+        float _glowGain = 1f;
+        int _glowW, _glowH;
+
+        void FreeGlow()
+        {
+            if (_glowA.Image.id != 0) { sg_destroy_view(_glowA.Color); sg_destroy_view(_glowA.Texture); sg_destroy_image(_glowA.Image); }
+            _glowA = default;
         }
 
         float _drawScale = 1f;
-        Canvas _glowA, _glowB;
+
+        // The fragment shader's lights block (plan M12): ambient, counts, then 8 positions, colours and directions.
+        readonly float[] _lightBlock = new float[(2 + 3 * DrawList.MaxLights) * 4];
+
+        void FillLights()
+        {
+            var b = _lightBlock;
+            var amb = _list.Ambient;
+            b[0] = amb.R; b[1] = amb.G; b[2] = amb.B; b[3] = 0;
+            var lights = _list.Lights;
+            b[4] = lights.Length; b[5] = b[6] = b[7] = 0;
+            for (int i = 0; i < lights.Length; i++)
+            {
+                ref readonly var l = ref lights[i];
+                int p = 8 + i * 4, c = 8 + (DrawList.MaxLights + i) * 4, d = 8 + (2 * DrawList.MaxLights + i) * 4;
+                // the shader works in radii of the light (small numbers: its floats may be half floats)
+                b[p] = l.X; b[p + 1] = l.Y; b[p + 2] = l.Height / l.Radius; b[p + 3] = 1f / l.Radius;
+                b[c] = l.Color.R * l.Intensity; b[c + 1] = l.Color.G * l.Intensity; b[c + 2] = l.Color.B * l.Intensity;
+                b[c + 3] = Math.Clamp(l.Falloff - 1f, 0f, 1f);
+                b[d] = l.DirX; b[d + 1] = l.DirY; b[d + 2] = l.Spot ? l.CosInner : -2; b[d + 3] = l.Spot ? l.CosOuter : -2;
+            }
+        }
+
+        void ApplyLights(bool lit)
+        {
+            _lightBlock[3] = lit ? 1 : 0;
+            fixed (float* p = _lightBlock)
+                sg_apply_uniforms(UB_a2d_skel_lights, new sg_range { ptr = p, size = (nuint)(_lightBlock.Length * sizeof(float)) });
+        }
+        Canvas _glowA;
 
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
         struct SkelParams { public Matrix4x4 ViewProj; public Vector4 Scale; }
 
-        /// <summary>Glows made by the last <see cref="Prepare"/>: 1 when slots glow (three small passes and the sum), else 0.</summary>
+        /// <summary>Glows made by the last <see cref="Prepare"/>: 1 when slots glow (one small pass, blurred as it is added), else 0.</summary>
         public int GlowPasses { get; private set; }
 
         /// <summary>A full-target pass of the combine shader with a given pipeline, sampler and mode.</summary>
@@ -561,7 +656,9 @@ namespace Anim2D.Render
             sg_pipeline current = default;
             bool viewOnly = false;      // the uniforms hold the plain view (not a block's transform with it)
             bool scissored = false;
+            int litApplied = -1;        // the lights block as applied since the pipeline: -1 not yet, 0 unlit, 1 lit
             var runs = _list.RunSpan;
+            FillLights();
             for (int ri = from; ri < to; ri++)
             {
                 ref readonly var run = ref runs[ri];
@@ -584,7 +681,9 @@ namespace Anim2D.Render
                     continue;
                 }
                 var pip = Pipeline(run.Blend, DepthTest, canvas);
-                if (pip.id != current.id) { sg_apply_pipeline(pip); current = pip; viewOnly = false; }
+                if (pip.id != current.id) { sg_apply_pipeline(pip); current = pip; viewOnly = false; litApplied = -1; }
+                int litWanted = run.Lit ? 1 : 0;
+                if (litWanted != litApplied) { ApplyLights(litWanted == 1); litApplied = litWanted; }
                 if (run.Block is { } block)
                 {
                     // a static block: its GPU copy (made once), moved by the bone transform in front of the view
@@ -669,7 +768,7 @@ namespace Anim2D.Render
         float _vpW, _vpH;
         bool _layered;
         sg_shader _compShader;
-        sg_pipeline _compPip, _finalPip, _glowPip;
+        sg_pipeline _compPip, _finalPip, _glowPip, _glowFinalPip;
         sg_buffer _quad;
 
         void EnsureCanvas(int w, int h)
@@ -678,6 +777,12 @@ namespace Anim2D.Render
             FreeCanvas();
             _canvasW = w; _canvasH = h;
             _canvasA = MakeCanvas(w, h, "a2d-canvas");
+            EnsurePipelines();
+        }
+
+        /// <summary>The combine shader's quad and pipelines (made once).</summary>
+        void EnsurePipelines()
+        {
             if (_compShader.id != 0) return;
             _compShader = sg_make_shader(a2d_comp_shader_desc(sg_query_backend()));
             var quad = stackalloc float[] { -1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1 };
@@ -711,6 +816,15 @@ namespace Anim2D.Render
             };
             fin.sample_count = _format.Samples;
             _finalPip = sg_make_pipeline(fin);
+            // a glow added over a batch drawn straight into the game's pass
+            fin.colors[0].blend = new sg_blend_state
+            {
+                enabled = true,
+                src_factor_rgb = sg_blend_factor.SG_BLENDFACTOR_ONE, dst_factor_rgb = sg_blend_factor.SG_BLENDFACTOR_ONE,
+                src_factor_alpha = sg_blend_factor.SG_BLENDFACTOR_ZERO, dst_factor_alpha = sg_blend_factor.SG_BLENDFACTOR_ONE,
+            };
+            fin.label = "a2d-glow-final";
+            _glowFinalPip = sg_make_pipeline(fin);
         }
 
         static Canvas MakeCanvas(int w, int h, string label)
@@ -734,9 +848,7 @@ namespace Anim2D.Render
         {
             if (_canvasA.Image.id != 0) { sg_destroy_view(_canvasA.Color); sg_destroy_view(_canvasA.Texture); sg_destroy_image(_canvasA.Image); }
             _canvasA = default;
-            foreach (var g in new[] { _glowA, _glowB })
-                if (g.Image.id != 0) { sg_destroy_view(g.Color); sg_destroy_view(g.Texture); sg_destroy_image(g.Image); }
-            _glowA = _glowB = default;
+            FreeGlow();
             foreach (var (b, l) in _small.Values)
             {
                 sg_destroy_view(b.C.Color); sg_destroy_view(b.C.Texture); sg_destroy_image(b.C.Image);
@@ -852,7 +964,7 @@ namespace Anim2D.Render
             FreeCanvas();
             if (_compShader.id != 0)
             {
-                sg_destroy_pipeline(_compPip); sg_destroy_pipeline(_finalPip); sg_destroy_pipeline(_glowPip); sg_destroy_buffer(_quad); sg_destroy_shader(_compShader);
+                sg_destroy_pipeline(_compPip); sg_destroy_pipeline(_finalPip); sg_destroy_pipeline(_glowPip); sg_destroy_pipeline(_glowFinalPip); sg_destroy_buffer(_quad); sg_destroy_shader(_compShader);
                 _compShader = default;
             }
             foreach (var p in _pipelines.Values) sg_destroy_pipeline(p);

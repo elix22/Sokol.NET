@@ -88,9 +88,28 @@ namespace Anim2D
                     };
                     var dark = Str(se, "dark");
                     if (dark != null) s.DarkColor = Rgba.FromHex(dark);
+                    s.Lit = Bool(se, "lit", false);
                     data.Slots.Add(s);
                 }
             }
+
+            // 2D lights (plan M12)
+            data.Ambient = Color(root, "ambient", data.Ambient);
+            if (root.TryGetProperty("lights", out var lightsEl) && lightsEl.ValueKind == JsonValueKind.Array)
+                foreach (var le in lightsEl.EnumerateArray())
+                {
+                    string lname = Str(le, "name") ?? throw new InvalidDataException("a light has no name");
+                    string lbone = Str(le, "bone") ?? "root";
+                    var lb = data.FindBone(lbone) ?? throw new InvalidDataException($"light '{lname}': no bone '{lbone}'");
+                    data.Lights.Add(new LightData(lname, lb)
+                    {
+                        Kind = Str(le, "kind") == "spot" ? LightKind.Spot : LightKind.Point,
+                        X = Float(le, "x", 0), Y = Float(le, "y", 0), Rotation = Float(le, "rotation", 0),
+                        Color = Color(le, "color", Rgba.White), Intensity = Float(le, "intensity", 1), Radius = Float(le, "radius", 300),
+                        Falloff = Float(le, "falloff", 1.5f), Cone = Float(le, "cone", 35), Softness = Float(le, "softness", 0.4f),
+                        Height = Float(le, "height", 80),
+                    });
+                }
 
             var links = new List<(MeshAttachment mesh, string skin, string slot, string parent)>();
             var skinConstraints = new List<(SkinData skin, string name)>();
@@ -985,9 +1004,29 @@ namespace Anim2D
                     if (s.AttachmentName != null) w.WriteString("attachment", s.AttachmentName);
                     if (s.Blend != SlotBlend.Normal) w.WriteString("blend", BlendNames[(int)s.Blend]);
                     if (s.Glow > 0) { Num(w, "glow", s.Glow, 0); Num(w, "glowRadius", s.GlowRadius, 16); }
+                    if (s.Lit) w.WriteBoolean("lit", true);
                     w.WriteEndObject();
                 }
                 w.WriteEndArray();
+
+                if (data.Lights.Count > 0 || !data.Ambient.Equals(new Rgba(0.25f, 0.25f, 0.3f, 1f)))
+                {
+                    if (!data.Ambient.Equals(new Rgba(0.25f, 0.25f, 0.3f, 1f))) w.WriteString("ambient", data.Ambient.ToHex());
+                    w.WriteStartArray("lights");
+                    foreach (var l in data.Lights)
+                    {
+                        w.WriteStartObject();
+                        w.WriteString("name", l.Name);
+                        w.WriteString("bone", l.Bone.Name);
+                        if (l.Kind == LightKind.Spot) w.WriteString("kind", "spot");
+                        Num(w, "x", l.X, 0); Num(w, "y", l.Y, 0); Num(w, "rotation", l.Rotation, 0);
+                        if (!l.Color.Equals(Rgba.White)) w.WriteString("color", l.Color.ToHex());
+                        Num(w, "intensity", l.Intensity, 1); Num(w, "radius", l.Radius, 300); Num(w, "falloff", l.Falloff, 1.5f);
+                        Num(w, "cone", l.Cone, 35); Num(w, "softness", l.Softness, 0.4f); Num(w, "height", l.Height, 80);
+                        w.WriteEndObject();
+                    }
+                    w.WriteEndArray();
+                }
 
                 if (data.DrawRules.Count > 0)
                 {

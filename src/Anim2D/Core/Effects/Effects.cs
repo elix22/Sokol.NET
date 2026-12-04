@@ -146,7 +146,8 @@ namespace Anim2D
 
     /// <summary>
     /// A light on a bone (plan M12): it lights the slots marked <see cref="SlotData.Lit"/> of every skeleton in the same
-    /// batch, by distance (and, for a spot, by the angle from the bone's X axis), over their normal maps when they have them.
+    /// batch, by distance (and, for a spot, by the angle from its direction: the bone's X axis turned by
+    /// <see cref="Rotation"/>), as if it hung <see cref="Height"/> above a flat picture. Units are the bone's (scaled with it).
     /// </summary>
     public sealed class LightData
     {
@@ -154,17 +155,22 @@ namespace Anim2D
         public readonly BoneData Bone;
         public LightKind Kind;
         public Rgba Color = Rgba.White;
-        public float Intensity = 1, Radius = 300, Falloff = 1.5f, Cone = 35, Softness = 0.4f, Height = 80;
-        public float X, Y;
+        /// <summary>Brightness (1: the colour at full where it is nearest).</summary>
+        public float Intensity = 1;
+        /// <summary>Where it stops lighting.</summary>
+        public float Radius = 300;
+        /// <summary>How it fades towards its radius: 1 gently, 2 sooner (between: in between).</summary>
+        public float Falloff = 1.5f;
+        /// <summary>A spot's half angle (degrees) and how much of it is soft (0 a hard edge, 1 soft all through).</summary>
+        public float Cone = 35, Softness = 0.4f;
+        /// <summary>How high above the picture it hangs: low lights rake across, high ones light evenly.</summary>
+        public float Height = 80;
+        public float X, Y, Rotation;
 
-        public LightData(string name, BoneData bone) { Name = name; Bone = bone ?? throw new ArgumentNullException(nameof(bone)); }
-
-        /// <summary>The keyable numbers, in order: colour r g b a, intensity, radius, cone.</summary>
-        public const int Channels = 7;
-        internal void Read(Span<float> v) { v[0] = Color.R; v[1] = Color.G; v[2] = Color.B; v[3] = Color.A; v[4] = Intensity; v[5] = Radius; v[6] = Cone; }
+        public LightData(string name, BoneData bone) { Name = name ?? throw new ArgumentNullException(nameof(name)); Bone = bone ?? throw new ArgumentNullException(nameof(bone)); }
     }
 
-    /// <summary>A light as the renderer gets it: in world space, after keys.</summary>
+    /// <summary>A light as the renderer gets it: in world space.</summary>
     public struct WorldLight
     {
         public float X, Y, DirX, DirY, Radius, Intensity, Falloff, CosInner, CosOuter, Height;

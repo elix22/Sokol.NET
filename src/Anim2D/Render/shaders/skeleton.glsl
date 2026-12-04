@@ -19,10 +19,12 @@ in vec4 dark;
 out vec2 v_uv;
 out vec4 v_light;
 out vec4 v_dark;
+out vec2 v_world;
 
 void main()
 {
     gl_Position = view_proj * vec4(pos, 0.0, 1.0);
+    v_world = pos;
     v_uv = uv;
     v_light = vec4(light.rgb, light.a * scale.x);
     v_dark = dark;
@@ -35,10 +37,43 @@ void main()
 layout(binding=0) uniform texture2D skel_tex;
 layout(binding=0) uniform sampler skel_smp;
 
+// 2D lights (plan M12): a lit slot's pixels take the ambient plus each light by distance (as if it hung height above the
+// picture) and, for a spot, by the angle from its direction.
+layout(binding=1) uniform skel_lights {
+    vec4 ambient;       // rgb: where no light reaches; w: 1 = this draw is lit
+    vec4 counts;        // x: how many lights
+    vec4 lpos[8];       // x, y; height / radius; 1 / radius
+    vec4 lcol[8];       // rgb * intensity; w: 0 fades gently, 1 sooner (the falloff)
+    vec4 ldir[8];       // direction x, y; cos of the inner and outer half angles (a point light: -2, -2)
+};
+
 in vec2 v_uv;
 in vec4 v_light;
 in vec4 v_dark;
+in vec2 v_world;
 out vec4 frag_color;
+
+// Distances in radii of the light (they stay small: half floats overflow past 65504, a squared world distance would)
+vec3 lighting()
+{
+    vec3 sum = ambient.rgb;
+    int n = int(counts.x + 0.5);
+    for (int i = 0; i < 8; i++)
+    {
+        if (i >= n) break;
+        vec2 d = (v_world - lpos[i].xy) * lpos[i].w;
+        float d2 = dot(d, d);
+        float t = clamp(1.0 - d2, 0.0, 1.0);
+        float fade = mix(t, t * t, lcol[i].w);
+        float h = lpos[i].z;
+        float facing = h * inversesqrt(d2 + h * h + 1e-6);              // light on a flat picture from above
+        float cone = 1.0;
+        if (ldir[i].w > -1.5)
+            cone = smoothstep(ldir[i].w, max(ldir[i].z, ldir[i].w + 1e-3), dot(d, ldir[i].xy) * inversesqrt(d2 + 1e-6));
+        sum += lcol[i].rgb * (fade * facing * cone);
+    }
+    return sum;
+}
 
 void main()
 {
@@ -64,6 +99,7 @@ void main()
     }
     vec4 p = texture(sampler2D(skel_tex, skel_smp), uv);
     vec3 rgb = (dk.rgb * p.a + p.rgb * (v_light.rgb - dk.rgb)) * v_light.a;
+    if (ambient.w > 0.5) rgb *= lighting();
     frag_color = vec4(rgb, p.a * v_light.a * dk.a);
 }
 
@@ -102,7 +138,7 @@ void main()
 
 layout(binding=1) uniform comp_fs_params {
     vec4 mode;      // x: the blend mode (SlotBlend - 4: overlay 0 ... luminosity 12); y: 1 = just copy the source,
-                    // 2 = blur the source along zw (a texel step: 9 taps), 3 = the source times x (a glow, added)
+                    // 2 = the source blurred (13 taps, zw a step) times x (a glow, added)
 };
 
 layout(binding=0) uniform texture2D comp_src;
@@ -158,14 +194,22 @@ void main()
 {
     if (mode.y > 1.5 && mode.y < 2.5)
     {
-        // a Gaussian over 9 taps (sigma about 2 steps)
+        // a glow: the source blurred in one go (13 taps: the middle and two rings of six, zw a step) times x
         vec2 st = mode.zw;
-        vec4 b = texture(sampler2D(comp_src, comp_smp), c_uv) * 0.2270270270;
-        b += (texture(sampler2D(comp_src, comp_smp), c_uv + st) + texture(sampler2D(comp_src, comp_smp), c_uv - st)) * 0.1945945946;
-        b += (texture(sampler2D(comp_src, comp_smp), c_uv + st * 2.0) + texture(sampler2D(comp_src, comp_smp), c_uv - st * 2.0)) * 0.1216216216;
-        b += (texture(sampler2D(comp_src, comp_smp), c_uv + st * 3.0) + texture(sampler2D(comp_src, comp_smp), c_uv - st * 3.0)) * 0.0540540541;
-        b += (texture(sampler2D(comp_src, comp_smp), c_uv + st * 4.0) + texture(sampler2D(comp_src, comp_smp), c_uv - st * 4.0)) * 0.0162162162;
-        frag_color = b;
+        vec4 b = texture(sampler2D(comp_src, comp_smp), c_uv) * 0.2;
+        vec4 r1 = texture(sampler2D(comp_src, comp_smp), c_uv + st * vec2(1.5, 0.0))
+                + texture(sampler2D(comp_src, comp_smp), c_uv + st * vec2(-1.5, 0.0))
+                + texture(sampler2D(comp_src, comp_smp), c_uv + st * vec2(0.75, 1.3))
+                + texture(sampler2D(comp_src, comp_smp), c_uv + st * vec2(-0.75, 1.3))
+                + texture(sampler2D(comp_src, comp_smp), c_uv + st * vec2(0.75, -1.3))
+                + texture(sampler2D(comp_src, comp_smp), c_uv + st * vec2(-0.75, -1.3));
+        vec4 r2 = texture(sampler2D(comp_src, comp_smp), c_uv + st * vec2(0.0, 3.2))
+                + texture(sampler2D(comp_src, comp_smp), c_uv + st * vec2(0.0, -3.2))
+                + texture(sampler2D(comp_src, comp_smp), c_uv + st * vec2(2.77, 1.6))
+                + texture(sampler2D(comp_src, comp_smp), c_uv + st * vec2(-2.77, 1.6))
+                + texture(sampler2D(comp_src, comp_smp), c_uv + st * vec2(2.77, -1.6))
+                + texture(sampler2D(comp_src, comp_smp), c_uv + st * vec2(-2.77, -1.6));
+        frag_color = (b + r1 * 0.08 + r2 * 0.0533) * mode.x;
         return;
     }
     vec4 s = texture(sampler2D(comp_src, comp_smp), c_uv);
