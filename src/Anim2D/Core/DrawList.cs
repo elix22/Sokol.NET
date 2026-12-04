@@ -64,7 +64,7 @@ namespace Anim2D
 
         DrawVertex[] _vertices = new DrawVertex[1024];
         ushort[] _indices = new ushort[1536];
-        readonly List<DrawRun> _runs = new();
+        readonly List<DrawRun> _runs = new(64);     // room for a busy scene from the start: no growth mid-play
 
         public int VertexCount { get; private set; }
         public int IndexCount { get; private set; }

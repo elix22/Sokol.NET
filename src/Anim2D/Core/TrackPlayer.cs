@@ -20,11 +20,15 @@ namespace Anim2D
         public float Get(AnimationData from, AnimationData to) => _pairs.TryGetValue((from, to), out var s) ? s : DefaultMix;
     }
 
-    /// <summary>One animation playing (or queued) on one track.</summary>
+    /// <summary>
+    /// One animation playing (or queued) on one track. Entries are reused (no garbage when animations change): once an
+    /// entry's <see cref="Disposed"/> has been raised it goes back to its player's pool and a later Play may hand it out
+    /// again, so do not keep one past that.
+    /// </summary>
     public sealed class TrackEntry
     {
-        public readonly AnimationData Animation;
-        public readonly int Track;
+        public AnimationData Animation { get; private set; }
+        public int Track { get; private set; }
         public bool Loop;
         public bool Reverse;
         public bool Additive;
@@ -106,11 +110,30 @@ namespace Anim2D
         internal bool StartedFired;
         internal float[] RotationMemory;
 
+        internal bool Pooled;
+
         internal TrackEntry(AnimationData animation, int track)
         {
             Animation = animation; Track = track;
             AnimationEnd = animation.Duration;
             RotationMemory = new float[animation.Timelines.Count];
+        }
+
+        /// <summary>Makes a pooled entry as new for <paramref name="animation"/>: every setting back to its default.</summary>
+        internal void Reset(AnimationData animation, int track)
+        {
+            Animation = animation; Track = track;
+            Loop = Reverse = Additive = false;
+            TimeScale = 1f; Alpha = 1f; Delay = 0f; TrackTime = 0f; TrackEnd = float.PositiveInfinity;
+            AnimationStart = 0f; AnimationEnd = animation.Duration;
+            MixDuration = -1f; MixTime = 0f; MixEase = default;
+            EventThreshold = AttachmentThreshold = DrawOrderThreshold = 0f;
+            BoneMask = null; Group = null; FrameRate = 0f;
+            MixingFrom = MixingTo = Next = null;
+            Started = Interrupted = Ended = Completed = Disposed = null; EventFired = null;
+            LastTrackTime = -1f; StartedFired = false; Pooled = false;
+            if (RotationMemory.Length < animation.Timelines.Count) RotationMemory = new float[animation.Timelines.Count];
+            else Array.Clear(RotationMemory);
         }
 
         public float AnimationLength => MathF.Max(0f, AnimationEnd - AnimationStart);
@@ -190,7 +213,7 @@ namespace Anim2D
         public TrackEntry Play(int track, AnimationData animation, bool loop)
         {
             ArgumentNullException.ThrowIfNull(animation);
-            var e = new TrackEntry(animation, track) { Loop = loop };
+            var e = Obtain(animation, track); e.Loop = loop;
             SetCurrent(track, e);
             return e;
         }
@@ -209,7 +232,7 @@ namespace Anim2D
             var last = _tracks[track];
             if (last == null) { var first = Play(track, animation, loop); first.Delay = MathF.Max(0f, delay); return first; }
             while (last.Next != null) last = last.Next;
-            var e = new TrackEntry(animation, track) { Loop = loop };
+            var e = Obtain(animation, track); e.Loop = loop;
             e.MixDuration = Mixes.Get(last.Animation, animation);
             if (delay <= 0f)
             {
@@ -227,7 +250,7 @@ namespace Anim2D
         /// <summary>Fades the track to the setup pose (or, on higher tracks, to what lower tracks show).</summary>
         public TrackEntry PlayEmpty(int track, float mixDuration)
         {
-            var e = new TrackEntry(Empty, track) { MixDuration = mixDuration };
+            var e = Obtain(Empty, track); e.MixDuration = mixDuration;
             SetCurrent(track, e);
             return e;
         }
@@ -533,13 +556,42 @@ namespace Anim2D
                         case Note.Interrupt: e.RaiseInterrupted(); Interrupted?.Invoke(e); break;
                         case Note.End: e.RaiseEnded(); Ended?.Invoke(e); break;
                         case Note.Complete: e.RaiseCompleted(); Completed?.Invoke(e); break;
-                        case Note.Dispose: e.RaiseDisposed(); Disposed?.Invoke(e); break;
+                        case Note.Dispose: e.RaiseDisposed(); Disposed?.Invoke(e); _disposed.Add(e); break;
                         case Note.Event: e.RaiseEvent(ev!); EventFired?.Invoke(e, ev!); break;
                     }
                 }
                 _queue.Clear();
+                // the disposed entries, their notices delivered, go back to the pool
+                for (int i = 0; i < _disposed.Count; i++)
+                {
+                    var d = _disposed[i];
+                    if (!d.Pooled && _pool.Count < MaxPooled && !InUse(d)) { d.Pooled = true; _pool.Push(d); }
+                }
+                _disposed.Clear();
             }
             finally { _draining = false; }
+        }
+
+        const int MaxPooled = 32;
+        readonly Stack<TrackEntry> _pool = new();
+        readonly List<TrackEntry> _disposed = new();
+
+        TrackEntry Obtain(AnimationData animation, int track)
+        {
+            if (_pool.Count == 0) return new TrackEntry(animation, track);
+            var e = _pool.Pop();
+            e.Reset(animation, track);
+            return e;
+        }
+
+        // still on a track, mixing or queued (a disposed entry must not be handed out again while anything links to it)
+        bool InUse(TrackEntry d)
+        {
+            foreach (var cur in _tracks)
+                for (var e = cur; e != null; e = e.Next)
+                    for (var f = e; f != null; f = f.MixingFrom)
+                        if (ReferenceEquals(f, d)) return true;
+            return false;
         }
 
         internal static void ResetToSetup(SkeletonInstance s, long id)
