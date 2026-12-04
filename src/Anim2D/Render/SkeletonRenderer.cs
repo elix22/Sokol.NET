@@ -152,6 +152,16 @@ namespace Anim2D.Render
             // Screen pixels per world unit, for vector shapes' curve detail and smooth edges (x axis of the view).
             float sx = MathF.Sqrt(viewProjection.M11 * viewProjection.M11 + viewProjection.M12 * viewProjection.M12);
             _list.PixelsPerUnit = MathF.Max(sx * SApp.sapp_widthf() * 0.5f, 1e-3f);
+            // What the view shows, in world units (clip space -1..1 back through the view): off-screen attachments are skipped.
+            if (Matrix4x4.Invert(viewProjection, out var inv))
+            {
+                var a = Vector4.Transform(new Vector4(-1, -1, 0, 1), inv); var b = Vector4.Transform(new Vector4(1, 1, 0, 1), inv);
+                var c = Vector4.Transform(new Vector4(-1, 1, 0, 1), inv); var d = Vector4.Transform(new Vector4(1, -1, 0, 1), inv);
+                float margin = 4f / _list.PixelsPerUnit;   // the smooth edge reaches a little out
+                _list.SetView(MathF.Min(MathF.Min(a.X, b.X), MathF.Min(c.X, d.X)) - margin, MathF.Min(MathF.Min(a.Y, b.Y), MathF.Min(c.Y, d.Y)) - margin,
+                              MathF.Max(MathF.Max(a.X, b.X), MathF.Max(c.X, d.X)) + margin, MathF.Max(MathF.Max(a.Y, b.Y), MathF.Max(c.Y, d.Y)) + margin);
+            }
+            else _list.ClearView();
             if (_grow)
             {
                 _grow = false;

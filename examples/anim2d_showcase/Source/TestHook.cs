@@ -28,13 +28,42 @@ static partial class TestHook
     static readonly string? Clicks = Env("ANIM2D_CLICKS");
     // ANIM2D_TAPS=<f:fx:fy,...>  a tap at frame f at that point of the scene area (0..1 fractions, origin bottom-left)
     static readonly string? Taps = Env("ANIM2D_TAPS");
+    static readonly (int at, string label)[] ClickList = ParseClicks(Clicks);
+    static readonly (int at, float fx, float fy)[] TapList = ParseTaps(Taps);
+
+    static (int, string)[] ParseClicks(string? s)
+    {
+        var list = new System.Collections.Generic.List<(int, string)>();
+        if (s != null)
+            foreach (var c in s.Split(','))
+            {
+                var parts = c.Split(':', 2);
+                if (parts.Length == 2 && int.TryParse(parts[0], out var at)) list.Add((at, parts[1]));
+            }
+        return list.ToArray();
+    }
+
+    static (int, float, float)[] ParseTaps(string? s)
+    {
+        var list = new System.Collections.Generic.List<(int, float, float)>();
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        if (s != null)
+            foreach (var c in s.Split(','))
+            {
+                var p = c.Split(':');
+                if (p.Length == 3 && int.TryParse(p[0], out var at)
+                    && float.TryParse(p[1], System.Globalization.NumberStyles.Float, inv, out var fx)
+                    && float.TryParse(p[2], System.Globalization.NumberStyles.Float, inv, out var fy)) list.Add((at, fx, fy));
+            }
+        return list.ToArray();
+    }
     static readonly float Soak = float.TryParse(Env("ANIM2D_SOAK"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sk) ? sk : 0f;
     static readonly Random SoakRandom = new(1234);
     static readonly float FpsSeconds = float.TryParse(Env("ANIM2D_FPS"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fs) ? fs : 0f;
     static readonly System.Diagnostics.Stopwatch FpsClock = new();
     static readonly System.Collections.Generic.List<double> _intervals = new(4096), _cpu = new(4096);
     static double _fpsStart = -1, _lastFrameStart = -1, _frameStart;
-    static long _alloc0 = -1;
+    static long _alloc0 = -1, _main0;
     static int _gc0;
     static bool _fpsDone;
     static double _soakStart = -1, _soakNextLog, _soakNextScene, _soakNextPress;
@@ -102,21 +131,9 @@ static partial class TestHook
             _sceneOpened = true;
             Anim2dShowcaseApp.ShowSceneByNumber(n);
         }
-        if (Clicks != null)
-            foreach (var c in Clicks.Split(','))
-            {
-                var parts = c.Split(':', 2);
-                if (parts.Length == 2 && int.TryParse(parts[0], out var at) && at == _frame) Anim2dShowcaseApp.PressControl(parts[1]);
-            }
-        if (Taps != null)
-            foreach (var c in Taps.Split(','))
-            {
-                var p = c.Split(':');
-                if (p.Length == 3 && int.TryParse(p[0], out var at) && at == _frame
-                    && float.TryParse(p[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fx)
-                    && float.TryParse(p[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fy))
-                    Anim2dShowcaseApp.TapAt(fx, fy);
-            }
+        // (parsed once: splitting the strings every frame made garbage that the frame-time switch then counted)
+        foreach (var (at, label) in ClickList) if (at == _frame) Anim2dShowcaseApp.PressControl(label);
+        foreach (var (at, fx, fy) in TapList) if (at == _frame) Anim2dShowcaseApp.TapAt(fx, fy);
         if (Shot != null && _frame == Frames)
             ScreenCapture.Request(Shot);
         if (Soak > 0) SoakStep();
@@ -141,7 +158,7 @@ static partial class TestHook
         if (!FpsClock.IsRunning) FpsClock.Start();
         double now = FpsClock.Elapsed.TotalSeconds;
         if (_fpsStart < 0) _fpsStart = now + 2;                    // warm-up: loading, first shape builds
-        if (now >= _fpsStart && _alloc0 < 0) { _alloc0 = GC.GetTotalAllocatedBytes(false); _gc0 = GC.CollectionCount(0); }
+        if (now >= _fpsStart && _alloc0 < 0) { _alloc0 = GC.GetTotalAllocatedBytes(true); _main0 = GC.GetAllocatedBytesForCurrentThread(); _gc0 = GC.CollectionCount(0); }
         if (now >= _fpsStart && _lastFrameStart >= _fpsStart) _intervals.Add((now - _lastFrameStart) * 1000);
         _lastFrameStart = now; _frameStart = now;
         if (now < _fpsStart + FpsSeconds) return;
@@ -154,10 +171,13 @@ static partial class TestHook
             return (sum / v.Count, sorted[(int)(sorted.Length * 0.95)], sorted[^1]);
         }
         var (ia, ip, iw) = Stats(_intervals); var (ca, cp, cw) = Stats(_cpu);
-        long allocPerFrame = _intervals.Count > 0 ? (GC.GetTotalAllocatedBytes(false) - _alloc0) / _intervals.Count : 0;
+        // precise counts: the game thread's own allocations, and the whole process's (other threads too)
+        int frames = Math.Max(1, _intervals.Count);
+        long mainPerFrame = (GC.GetAllocatedBytesForCurrentThread() - _main0) / frames;
+        long allocPerFrame = (GC.GetTotalAllocatedBytes(true) - _alloc0) / frames;
         int collections = GC.CollectionCount(0) - _gc0;
         string line = string.Create(System.Globalization.CultureInfo.InvariantCulture,
-            $"[fps] scene {Scene}: {_intervals.Count} frames, interval avg {ia:0.0} ms ({1000 / Math.Max(ia, 0.001):0} fps) p95 {ip:0.0} worst {iw:0.0}; cpu avg {ca:0.00} ms p95 {cp:0.00} worst {cw:0.00}; alloc {allocPerFrame} B/frame, {collections} GCs");
+            $"[fps] scene {Scene}: {_intervals.Count} frames, interval avg {ia:0.0} ms ({1000 / Math.Max(ia, 0.001):0} fps) p95 {ip:0.0} worst {iw:0.0}; cpu avg {ca:0.00} ms p95 {cp:0.00} worst {cw:0.00}; alloc {mainPerFrame} B/frame on the game thread, {allocPerFrame} in all, {collections} GCs");
         SLog.Warning(line, "anim2d");
         try { File.AppendAllText(Path.Combine(PhoneFolder() ?? ".", "fps.txt"), line + "\n"); } catch (IOException) { }
 #if !__ANDROID__ && !__IOS__ && !WEB

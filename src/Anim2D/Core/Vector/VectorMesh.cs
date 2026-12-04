@@ -61,8 +61,18 @@ namespace Anim2D
         /// <summary>The colours packed once (light and dark), for drawing without a tint: copied, not computed, each frame.</summary>
         internal uint[] PackedLights = Array.Empty<uint>(), PackedDarks = Array.Empty<uint>();
 
+        /// <summary>The mesh's box in its bone's space: min x, min y, max x, max y.</summary>
+        public System.Numerics.Vector4 Bounds { get; private set; }
+
         internal void Pack()
         {
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+            for (int i = 0; i + 1 < Positions.Count; i += 2)
+            {
+                float x = Positions[i], y = Positions[i + 1];
+                if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+            }
+            Bounds = x0 <= x1 ? new System.Numerics.Vector4(x0, y0, x1, y1) : default;
             PackedLights = new uint[VertexCount]; PackedDarks = new uint[VertexCount];
             for (int i = 0; i < VertexCount; i++) { PackedLights[i] = Colors[i].Pack(); PackedDarks[i] = Darks[i].Pack(); }
         }

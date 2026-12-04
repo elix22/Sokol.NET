@@ -48,13 +48,35 @@ namespace Anim2D
         public ReadOnlySpan<ushort> Indices => _indices.AsSpan(0, IndexCount);
         public IReadOnlyList<DrawRun> Runs => _runs;
 
-        public void Clear() { VertexCount = 0; IndexCount = 0; ClippedTriangles = 0; _runs.Clear(); }
+        public void Clear() { VertexCount = 0; IndexCount = 0; ClippedTriangles = 0; Culled = 0; _runs.Clear(); }
 
         /// <summary>
         /// Screen pixels per world unit where the list is drawn (the renderer sets it from its view): vector shapes size their
         /// curve detail and one-pixel smooth edge by it.
         /// </summary>
         public float PixelsPerUnit = 1;
+
+        // The visible part of the world (the renderer sets it from its view): attachments wholly outside it are skipped
+        // before any vertex work. None set: everything is drawn.
+        float _vx0, _vy0, _vx1, _vy1;
+        bool _hasView;
+
+        /// <summary>Only what overlaps this world rectangle is drawn (the renderer sets it from its view each batch).</summary>
+        public void SetView(float x0, float y0, float x1, float y1) { _vx0 = x0; _vy0 = y0; _vx1 = x1; _vy1 = y1; _hasView = true; }
+        public void ClearView() => _hasView = false;
+        /// <summary>Attachments skipped since the last <see cref="Clear"/> because they were outside the view.</summary>
+        public int Culled { get; private set; }
+
+        bool Outside(float x0, float y0, float x1, float y1) => _hasView && (x1 < _vx0 || x0 > _vx1 || y1 < _vy0 || y0 > _vy1);
+
+        static void Box(ReadOnlySpan<float> pos, ref float x0, ref float y0, ref float x1, ref float y1)
+        {
+            for (int i = 0; i + 1 < pos.Length; i += 2)
+            {
+                float x = pos[i], y = pos[i + 1];
+                if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+            }
+        }
         uint[] _vpacked = new uint[128], _dpacked = new uint[128];
         float[] _inter = new float[1024], _world2 = new float[256], _uv2 = new float[256];
 
@@ -87,6 +109,7 @@ namespace Anim2D
             bool clipping = false;
             int clipVerts = 0;
             bool clipInverse = false;
+            float bx0 = float.MaxValue, by0 = float.MaxValue, bx1 = float.MinValue, by1 = float.MinValue;
             foreach (var slot in skeleton.DrawOrder)
             {
                 if (!slot.Bone.Active || !skeleton.ShownBySolo(slot)) continue;
@@ -151,7 +174,19 @@ namespace Anim2D
                     case ShapeAttachment shape:
                     {
                         var tint = skeleton.Color * slot.Color;
-                        if (tint.A > 0) AddShape(shape, slot.Bone, tint, slot, clipping);
+                        // the cached mesh's box, moved by the bone: wholly outside the view, nothing is done
+                        var b = slot.Bone;
+                        var box = shape.MeshFor(Density(b)).Bounds;
+                        float sx0 = float.MaxValue, sy0 = float.MaxValue, sx1 = float.MinValue, sy1 = float.MinValue;
+                        for (int k = 0; k < 4; k++)
+                        {
+                            float lx = (k & 1) == 0 ? box.X : box.Z, ly = (k & 2) == 0 ? box.Y : box.W;
+                            float wx = b.A * lx + b.B * ly + b.WorldX, wy = b.C * lx + b.D * ly + b.WorldY;
+                            if (wx < sx0) sx0 = wx; if (wx > sx1) sx1 = wx; if (wy < sy0) sy0 = wy; if (wy > sy1) sy1 = wy;
+                        }
+                        bx0 = MathF.Min(bx0, sx0); by0 = MathF.Min(by0, sy0); bx1 = MathF.Max(bx1, sx1); by1 = MathF.Max(by1, sy1);
+                        if (Outside(sx0, sy0, sx1, sy1)) Culled++;
+                        else if (tint.A > 0) AddShape(shape, slot.Bone, tint, slot, clipping);
                         if (clipping && clipEnd != null && slot.Data == clipEnd) { clipping = false; _clipper.End(); }
                         continue;
                     }
@@ -170,8 +205,14 @@ namespace Anim2D
                         }
                         _nestDepth++;
                         var tint = skeleton.Color * slot.Color;
-                        if (slot.Repeating) foreach (var p in slot.Repeats) AddTinted(p.Skeleton, tint);
-                        else AddTinted(slot.Nested!, tint);
+                        if (slot.Repeating) foreach (var p in slot.Repeats) { AddTinted(p.Skeleton, tint); Grow(p.Skeleton); }
+                        else { AddTinted(slot.Nested!, tint); Grow(slot.Nested!); }
+                        void Grow(SkeletonInstance n)
+                        {
+                            var nb = n.DrawnBounds;
+                            if (nb.Z < nb.X) return;
+                            bx0 = MathF.Min(bx0, nb.X); by0 = MathF.Min(by0, nb.Y); bx1 = MathF.Max(bx1, nb.Z); by1 = MathF.Max(by1, nb.W);
+                        }
                         _nestDepth--;
                         if (saved != null)
                         {
@@ -186,6 +227,17 @@ namespace Anim2D
                     default:
                         if (clipping && clipEnd != null && slot.Data == clipEnd) { clipping = false; _clipper.End(); }
                         continue;
+                }
+                {
+                    float ax0 = float.MaxValue, ay0 = float.MaxValue, ax1 = float.MinValue, ay1 = float.MinValue;
+                    Box(positions, ref ax0, ref ay0, ref ax1, ref ay1);
+                    bx0 = MathF.Min(bx0, ax0); by0 = MathF.Min(by0, ay0); bx1 = MathF.Max(bx1, ax1); by1 = MathF.Max(by1, ay1);
+                    if (Outside(ax0, ay0, ax1, ay1))
+                    {
+                        Culled++;
+                        if (clipping && clipEnd != null && slot.Data == clipEnd) { clipping = false; _clipper.End(); }
+                        continue;
+                    }
                 }
                 var light = skeleton.Color * slot.Color * attColor;
                 if (light.A <= 0f)
@@ -216,10 +268,18 @@ namespace Anim2D
                 if (clipping && clipEnd != null && slot.Data == clipEnd) { clipping = false; _clipper.End(); }
             }
             _clipper.End();
+            skeleton.DrawnBounds = bx0 <= bx1 ? new System.Numerics.Vector4(bx0, by0, bx1, by1) : default;
         }
 
         /// <summary>A vector shape: its cached triangles (made again when the pixel density changes much) moved by the bone and tinted.</summary>
         int _clipStamp;
+
+        /// <summary>The shape density for a bone: screen pixels per shape unit, in steps of half an octave.</summary>
+        float Density(Bone bone)
+        {
+            float boneScale = MathF.Sqrt(MathF.Abs(bone.A * bone.D - bone.B * bone.C));
+            return MathF.Pow(2, MathF.Round(MathF.Log2(MathF.Max(boneScale * PixelsPerUnit, 1e-4f)) * 2) / 2);
+        }
 
         static int Stamp(ReadOnlySpan<float> poly, bool inverse)
         {
@@ -247,9 +307,7 @@ namespace Anim2D
         /// </summary>
         void AddShape(ShapeAttachment shape, Bone bone, Rgba tint, SkeletonSlot slot, bool clipping)
         {
-            float boneScale = MathF.Sqrt(MathF.Abs(bone.A * bone.D - bone.B * bone.C));
-            float density = MathF.Pow(2, MathF.Round(MathF.Log2(MathF.Max(boneScale * PixelsPerUnit, 1e-4f)) * 2) / 2);
-            var mesh = shape.MeshFor(density);
+            var mesh = shape.MeshFor(Density(bone));
             var d = slot.ShapeDrawn as ShapeDrawn ?? (ShapeDrawn)(slot.ShapeDrawn = new ShapeDrawn());
             uint tintKey = tint.Pack();
             int stamp = clipping ? _clipStamp : 0, blendKey = (int)slot.Data.Blend;

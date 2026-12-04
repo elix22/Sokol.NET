@@ -418,3 +418,48 @@ public class ShapeReplayTests
         Assert.NotEqual(v2[half].Light, list.Vertices[half].Light);
     }
 }
+
+public class CullingTests
+{
+    static SkeletonData Two()
+    {
+        var d = new SkeletonData();
+        d.Bones.Add(new BoneData(0, "root", null));
+        d.Bones.Add(new BoneData(1, "far", d.Bones[0]) { X = 500 });
+        d.Slots.Add(new SlotData(0, "near", d.Bones[0]) { AttachmentName = "s" });
+        d.Slots.Add(new SlotData(1, "far", d.Bones[1]) { AttachmentName = "s" });
+        var skin = new SkinData("default");
+        var s = new ShapeAttachment("s") { Kind = ShapeKind.Ellipse, Width = 40, Height = 40 };
+        s.Fills.Add(new ShapeFill { Paint = Paint.Solid(Rgba.White) });
+        skin.Set(0, "s", s); skin.Set(1, "s", s);
+        d.Skins.Add(skin); d.DefaultSkin = skin;
+        return d;
+    }
+
+    [Fact]
+    public void Attachments_outside_the_view_are_skipped_and_the_bounds_still_known()
+    {
+        var inst = new SkeletonInstance(Two());
+        inst.UpdateWorldTransform();
+        var list = new DrawList { PixelsPerUnit = 1 };
+        list.SetView(-100, -100, 100, 100);                       // the near circle in view, the far one (x 500) not
+        list.Add(inst);
+        Assert.Equal(1, list.Culled);
+        int one = list.VertexCount;
+        Assert.True(one > 0);
+        foreach (var v in list.Vertices) Assert.True(v.X < 100);
+        Assert.Equal(-20, inst.DrawnBounds.X, 1.5f); Assert.Equal(520, inst.DrawnBounds.Z, 1.5f);   // both counted (the smooth edge reaches a pixel out)
+
+        inst.X = 5000; inst.UpdateWorldTransform();               // wholly off screen
+        list.Clear(); list.Add(inst);
+        Assert.Equal(0, list.VertexCount);
+        Assert.Equal(2, list.Culled);
+        Assert.True(inst.DrawnBounds.X > 4000, "the game can see it is off screen and skip animating it");
+        long a0 = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 200; i++) { list.Clear(); list.Add(inst); }
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - a0);
+
+        list.ClearView(); list.Clear(); list.Add(inst);           // no view: everything drawn
+        Assert.Equal(2 * one, list.VertexCount);
+    }
+}

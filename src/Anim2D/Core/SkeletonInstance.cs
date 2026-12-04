@@ -224,6 +224,11 @@ namespace Anim2D
         internal readonly Dictionary<NestedTimeline, (float time, int frame)> NestedMemory = new();
         /// <summary>How fast this character's animations run (a nested skeleton stopped by a key has 0).</summary>
         public float TimeScale = 1f;
+        /// <summary>
+        /// The world box (min x, min y, max x, max y) this character covered when it was last added to a draw list - drawn
+        /// or skipped as off screen. A game may skip animating a character whose box is far outside its view.
+        /// </summary>
+        public System.Numerics.Vector4 DrawnBounds { get; internal set; }
         readonly Constraint[] _constraintsByData;
         readonly int[] _firstConstrained;
         /// <summary>Which child each solo group shows now (index into its slots; -1 none). Keys and the game set it.</summary>

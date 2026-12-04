@@ -23,9 +23,14 @@ sealed class CrowdScene : IShowcaseScene
     double _avgMs;
     readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     double _last;
+    bool _wide;
+    int _culled, _skipped;
+    float _areaX0, _areaX1;
 
     public bool Ready => _data.Count == Rigs.Length && _vector != null;
-    public string Status => _error ?? (Ready ? $"{_crowd.Count} on screen · frame {_avgMs:0.0} ms ({1000 / Math.Max(_avgMs, 0.1):0} fps)" : "Loading…");
+    public string Status => _error ?? (Ready
+        ? $"{_crowd.Count} in the scene{(_wide ? " (3 screens wide)" : "")} · {_skipped} not animated, {_culled} parts not drawn (off screen) · frame {_avgMs:0.0} ms ({1000 / Math.Max(_avgMs, 0.1):0} fps)"
+        : "Loading…");
 
     public (string label, Action action)[] Controls => new (string, Action)[]
     {
@@ -35,6 +40,7 @@ sealed class CrowdScene : IShowcaseScene
         ("+10 vector", () => Add(10, vector: true)),
         ("−10", () => { for (int i = 0; i < 10 && _crowd.Count > 0; i++) _crowd.RemoveAt(_crowd.Count - 1); }),
         ("Clear", () => _crowd.Clear()),
+        ("Wide", () => _wide = !_wide),
     };
 
     public void Load()
@@ -107,7 +113,14 @@ sealed class CrowdScene : IShowcaseScene
         double now = _clock.Elapsed.TotalMilliseconds;
         if (_last > 0) _avgMs = _avgMs == 0 ? now - _last : _avgMs * 0.95 + (now - _last) * 0.05;
         _last = now;
-        foreach (var (s, _, _) in _crowd) s.Animate(dt);
+        // A character whose last drawn box is off screen is not animated (the runtime skipped drawing it already).
+        _skipped = 0;
+        foreach (var (s, _, _) in _crowd)
+        {
+            var b = s.DrawnBounds;
+            if (b.Z > b.X && (b.Z < _areaX0 || b.X > _areaX1)) { _skipped++; continue; }
+            s.Animate(dt);
+        }
     }
 
     public void Draw(SkeletonRenderer renderer, in Matrix4x4 viewProj, float x, float y, float w, float h)
@@ -115,9 +128,11 @@ sealed class CrowdScene : IShowcaseScene
         if (!Ready || _crowd.Count == 0) return;
         // a grid of cells as square as the area allows
         int n = _crowd.Count;
-        int cols = Math.Max(1, (int)MathF.Ceiling(MathF.Sqrt(n * w / MathF.Max(h, 1))));
+        _areaX0 = x; _areaX1 = x + w;
+        float gw = _wide ? w * 3 : w;   // wide: the grid runs on past the right edge
+        int cols = Math.Max(1, (int)MathF.Ceiling(MathF.Sqrt(n * gw / MathF.Max(h, 1))));
         int rows = (n + cols - 1) / cols;
-        float cw = w / cols, ch = h / rows;
+        float cw = gw / cols, ch = h / rows;
         renderer.Begin(viewProj);
         for (int i = 0; i < n; i++)
         {
@@ -130,6 +145,7 @@ sealed class CrowdScene : IShowcaseScene
             s.UpdateWorldTransform();
             renderer.Draw(s);
         }
+        _culled = renderer.Batch.Culled;
         renderer.End();
     }
 }
