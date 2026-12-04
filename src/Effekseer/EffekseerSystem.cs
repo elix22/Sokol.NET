@@ -88,6 +88,7 @@ namespace Sokol.Effects
                                             (IntPtr)(delegate* unmanaged[Cdecl]<char*, int>)&IdFromPath);
             EffekseerSetProceduralModelGeneratorEvent((IntPtr)(delegate* unmanaged[Cdecl]<EffekseerModelVertex*, int, EffekseerModelFace*, int, void*>)&GenerateModel,
                                                       (IntPtr)(delegate* unmanaged[Cdecl]<void*, void>)&UngenerateModel);
+            RegisterSound();
             IsRunning = true;
             SetLight(LightDirection, LightColor, LightAmbient);
         }
@@ -158,6 +159,7 @@ namespace Sokol.Effects
             EffekseerUpdate(frames);
             EffekseerUpdateTime(frames);
             EffekseerEffect.UpdatePending();
+            FlushSounds();
         }
 
         /// <summary>The light of lit materials: the direction it shines from (towards the light), its colour and the ambient.</summary>
@@ -369,5 +371,5 @@ namespace Sokol.Effects
         static void UnloadMaterial(int id, void* handle) { }
     }
 
-    public enum EffekseerResourceKind { Texture, Model, Curve, Material }
+    public enum EffekseerResourceKind { Texture, Model, Curve, Material, Sound }
 }

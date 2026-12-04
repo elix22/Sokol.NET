@@ -74,6 +74,8 @@ namespace GameEditor.Framework.Core
             Anim2D.Scripts.Warned += m => Logger.Warning(m);
             // particle effects on 2D bones play in Effekseer, which starts with the first effect (plan M12)
             Sokol.Effects.EffekseerAnim2D.Install();
+            // and their sounds play through the game's audio (a sound in space fades with its distance from the listener)
+            Sokol.Effects.EffekseerSystem.SoundPlayer ??= PlayEffectSound;
 #if !GAME_EDITOR && ! __ANDROID__ && !__IOS__
             // The game's own components and systems ([GameComponent], [GameSystem]): by reflection only when no generated code
             // registered them (GAME_COMPONENTS_SYSTEMS_DESIGN §5: a game compiled ahead of time - phones, the published desktop
@@ -582,6 +584,18 @@ namespace GameEditor.Framework.Core
                 _                => "[INFO]  "
             };
             Console.WriteLine(pfx + msg);
+        }
+
+        /// <summary>A sound an Effekseer effect plays (plan M12), through the game's audio.</summary>
+        public static void PlayEffectSound(Sokol.Effects.EffekseerSoundPlay p)
+        {
+            float volume = p.Volume;
+            if (p.Is3D && p.Distance > 0)
+            {
+                var (listener, _) = Sound.Audio.Listener(ECS.ECSWorld.Instance);
+                volume *= Sound.Audio.Rolloff(System.Numerics.Vector3.Distance(listener, p.Position), 0f, p.Distance, ECS.Components.AudioRolloff.Linear);
+            }
+            if (volume > 0.001f) Sound.Audio.PlaySound(p.Key, volume, p.Pitch);
         }
     }
 }

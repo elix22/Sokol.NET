@@ -91,6 +91,8 @@ namespace Sokol.Effects
             _pending = 0;
             foreach (var (dep, kind) in _deps)
             {
+                // a sound: the host plays it by its key (the effect's folder and the path it names); nothing to read here
+                if (kind == EffekseerResourceKind.Sound) { EffekseerSystem.SoundKeys[dep] = Combine(Dir, dep); continue; }
                 if (kind == EffekseerResourceKind.Material || EffekseerSystem.Resources.ContainsKey(dep)) continue;
                 string file = Combine(Dir, dep);
                 if (EffekseerSystem.FileReader is { } read)
