@@ -37,6 +37,12 @@ namespace Anim2D
             if (lay == null) return;
             int c = lay.ClipOf(slot.Bone.Data.Index);
             if (c < 0) return;
+            ClipChain(skeleton, lay, c);
+        }
+
+        /// <summary>The scissor from clipping box <paramref name="c"/> and every clipping box around it (and the nested part's outer clip).</summary>
+        void ClipChain(SkeletonInstance skeleton, LayoutState lay, int c)
+        {
             float x0 = float.MinValue, y0 = float.MinValue, x1 = float.MaxValue, y1 = float.MaxValue;
             // every clipping box around the slot, the nearest first: their rectangles cut one another
             for (; c >= 0; c = lay.OuterClipOf(c))
@@ -99,7 +105,6 @@ namespace Anim2D
         {
             var lay = skeleton.Layout;
             if (lay == null) return;
-            _scissorOn = false;
             Span<float> pos = stackalloc float[8];
             Span<float> uv = stackalloc float[8];
             for (int i = 0; i < skeleton.Bones.Length; i++)
@@ -118,12 +123,15 @@ namespace Anim2D
                 float x0, y0, x1, y1;
                 if (vert) { x1 = b.Width - inset; x0 = x1 - thick; y0 = at; y1 = at + len; }
                 else { y1 = b.Height - inset; y0 = y1 - thick; x0 = at; x1 = at + len; }
+                // cut by its own box and the boxes around it (a list running past the bottom of a scrolling page)
+                ClipChain(skeleton, lay, i);
                 var bone = skeleton.Bones[i];
                 void P(Span<float> o, int k, float lx, float ly) { o[k] = bone.A * lx + bone.B * -ly + bone.WorldX; o[k + 1] = bone.C * lx + bone.D * -ly + bone.WorldY; }
                 P(pos, 0, x0, y1); P(pos, 2, x1, y1); P(pos, 4, x1, y0); P(pos, 6, x0, y0);
                 float alpha = MathF.Min(1, sc.Shown * 2) * 0.55f;
                 AddTriangles(null, BlendState.Normal, pos, uv, QuadIndices, new Rgba(1, 1, 1, alpha).Pack(), new Rgba(0, 0, 0, 1).Pack());
             }
+            _scissorOn = _outerOn; _sx0 = _ox0; _sy0 = _oy0; _sx1 = _ox1; _sy1 = _oy1;
         }
     }
 }

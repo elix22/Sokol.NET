@@ -316,6 +316,27 @@ public class LayoutTests
     }
 
     [Fact]
+    public void AListsScrollBarIsCutByThePageAroundIt()
+    {
+        // a scrolling list running past the bottom of a scrolling phone page: its bar is cut at the list and at the page
+        var r = new Rig(l => { l.Direction = LayoutDirection.Column; l.Scroll = ScrollAxis.Vertical; l.Padding = new Edges(10); l.AlignItems = LayoutAlign.Stretch; });
+        r.Box("head", l => { l.HeightMode = LayoutSize.Fixed; l.Height = 500; });
+        r.Box("list", l => { l.HeightMode = LayoutSize.Fixed; l.Height = 300; l.Scroll = ScrollAxis.Vertical; l.Direction = LayoutDirection.Column; });
+        for (int i = 0; i < 20; i++) r.Box("row" + i, l => { l.HeightMode = LayoutSize.Fixed; l.Height = 44; l.WidthMode = LayoutSize.Fixed; l.Width = 100; }, "list");
+        var s = r.Make(360, 640);
+        int list = s.FindBone("list")!.Data.Index;
+        s.Layout!.ScrollTo(list, 500);
+        s.Layout.Scroll(list).Shown = 1;
+        s.UpdateWorldTransform();
+        var draw = new DrawList { PixelsPerUnit = 1 };
+        draw.Add(s);
+        var bar = draw.RunSpan[^1];                                   // the bars come last
+        Assert.True(bar.Scissor);
+        Assert.Equal(-640, bar.ScissorY0, 2); Assert.Equal(-510, bar.ScissorY1, 2);   // the page's bottom, the list's top
+        Assert.Equal(10, bar.ScissorX0, 2); Assert.Equal(350, bar.ScissorX1, 2);
+    }
+
+    [Fact]
     public void AClippingBoxInAScrollingPageClipsItsOwnSlotsToItself()
     {
         // a list (clips) inside a page that scrolls: the list's slots are cut at the list, not only at the page
