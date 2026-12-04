@@ -26,7 +26,14 @@ namespace Anim2D
         public static float U(float t) => (0.5f + t * (Width - 1)) / Width;
 
         /// <summary>The row holding a gradient's stops (made now when new; the last row is reused when they run out).</summary>
+        static readonly object _lock = new();
+
         public static int RowOf(Paint p)
+        {
+            lock (_lock) return RowOfLocked(p);
+        }
+
+        static int RowOfLocked(Paint p)
         {
             var key = string.Join(";", p.Stops.ConvertAll(s => $"{s.Position:R},{s.Color.R:R},{s.Color.G:R},{s.Color.B:R},{s.Color.A:R}"));
             if (_rows.TryGetValue(key, out int row)) return row;

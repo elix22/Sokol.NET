@@ -64,6 +64,34 @@ namespace Anim2D
         /// <summary>Only what overlaps this world rectangle is drawn (the renderer sets it from its view each batch).</summary>
         public void SetView(float x0, float y0, float x1, float y1) { _vx0 = x0; _vy0 = y0; _vx1 = x1; _vy1 = y1; _hasView = true; }
         public void ClearView() => _hasView = false;
+        /// <summary>The same view as <paramref name="other"/> (or none).</summary>
+        public void CopyView(DrawList other) { _vx0 = other._vx0; _vy0 = other._vy0; _vx1 = other._vx1; _vy1 = other._vy1; _hasView = other._hasView; }
+
+        /// <summary>Appends another list's triangles after this one's (runs that match are joined), for lists filled in parallel.</summary>
+        public void Append(DrawList other)
+        {
+            if (other.VertexCount == 0) { Culled += other.Culled; return; }
+            EnsureCapacity(VertexCount + other.VertexCount, IndexCount + other.IndexCount);
+            foreach (var src in other._runs)
+            {
+                int runIndex = _runs.Count - 1;
+                if (runIndex < 0 || _runs[runIndex].Page != src.Page || _runs[runIndex].Blend != src.Blend
+                    || _runs[runIndex].VertexCount + src.VertexCount > MaxVerticesPerRun)
+                {
+                    _runs.Add(new DrawRun { Page = src.Page, Blend = src.Blend, VertexStart = VertexCount, IndexStart = IndexCount });
+                    runIndex++;
+                }
+                var run = _runs[runIndex];
+                Array.Copy(other._vertices, src.VertexStart, _vertices, VertexCount, src.VertexCount);
+                int shift = run.VertexCount;
+                for (int i = 0; i < src.IndexCount; i++) _indices[IndexCount + i] = (ushort)(other._indices[src.IndexStart + i] + shift);
+                VertexCount += src.VertexCount; IndexCount += src.IndexCount;
+                run.VertexCount += src.VertexCount; run.IndexCount += src.IndexCount;
+                _runs[runIndex] = run;
+            }
+            ClippedTriangles += other.ClippedTriangles;
+            Culled += other.Culled;
+        }
         /// <summary>Attachments skipped since the last <see cref="Clear"/> because they were outside the view.</summary>
         public int Culled { get; private set; }
 

@@ -134,6 +134,11 @@ namespace Anim2D
         /// <summary>The triangles for <paramref name="density"/> (screen pixels per shape unit, already stepped), made when missing.</summary>
         internal VectorMesh MeshFor(float density)
         {
+            lock (_meshes) return MeshForLocked(density);   // batch workers may draw the same shape at once
+        }
+
+        VectorMesh MeshForLocked(float density)
+        {
             int slot = -1, near = -1;
             float nearRatio = 1.45f;
             for (int i = 0; i < _meshes.Length; i++)

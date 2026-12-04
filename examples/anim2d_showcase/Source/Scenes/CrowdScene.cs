@@ -24,12 +24,15 @@ sealed class CrowdScene : IShowcaseScene
     readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     double _last;
     bool _wide;
+    // all cores: the batch animates the on-screen characters and builds the draw data on worker threads
+    readonly SkeletonBatch _batch = new();
+    readonly List<SkeletonInstance> _active = new(), _all = new();
     int _culled, _skipped;
     float _areaX0, _areaX1;
 
     public bool Ready => _data.Count == Rigs.Length && _vector != null;
     public string Status => _error ?? (Ready
-        ? $"{_crowd.Count} in the scene{(_wide ? " (3 screens wide)" : "")} · {_skipped} not animated, {_culled} parts not drawn (off screen) · frame {_avgMs:0.0} ms ({1000 / Math.Max(_avgMs, 0.1):0} fps)"
+        ? $"{_crowd.Count} in the scene on {_batch.Threads} threads{(_wide ? " (3 screens wide)" : "")} · {_skipped} not animated, {_culled} parts not drawn (off screen) · frame {_avgMs:0.0} ms ({1000 / Math.Max(_avgMs, 0.1):0} fps)"
         : "Loading…");
 
     public (string label, Action action)[] Controls => new (string, Action)[]
@@ -96,7 +99,11 @@ sealed class CrowdScene : IShowcaseScene
             float w, h;
             switch (k / 2)
             {
-                case 0: s = new SkeletonInstance(_data["hero"]); s.Tracks.Play(0, _data["hero"], "walk", true); w = 260; h = 520; break;
+                case 0:
+                    // the robot's parts are in its "blue" and "orange" skins (the default skin holds only shared pieces)
+                    s = new SkeletonInstance(_data["hero"]);
+                    s.SetSkin(k % 2 == 0 ? "blue" : "orange"); s.SetSlotsToSetupPose();
+                    s.Tracks.Play(0, _data["hero"], "walk", true); w = 260; h = 520; break;
                 case 1: s = new SkeletonInstance(_data["kit"]); s.Tracks.Play(0, _data["kit"], k % 2 == 0 ? "idle" : "wave", true); w = 640; h = 640; break;
                 case 2: s = new SkeletonInstance(_data["noodle"]); s.Tracks.Play(0, _data["noodle"], "slither", true); w = 640; h = 400; break;
                 case 3: s = new SkeletonInstance(_data["pip"]); s.Tracks.Play(0, _data["pip"], "hop", true); w = 640; h = 640; break;
@@ -115,12 +122,14 @@ sealed class CrowdScene : IShowcaseScene
         _last = now;
         // A character whose last drawn box is off screen is not animated (the runtime skipped drawing it already).
         _skipped = 0;
+        _active.Clear();
         foreach (var (s, _, _) in _crowd)
         {
             var b = s.DrawnBounds;
             if (b.Z > b.X && (b.Z < _areaX0 || b.X > _areaX1)) { _skipped++; continue; }
-            s.Animate(dt);
+            _active.Add(s);
         }
+        _batch.Update(_active, dt);
     }
 
     public void Draw(SkeletonRenderer renderer, in Matrix4x4 viewProj, float x, float y, float w, float h)
@@ -134,6 +143,7 @@ sealed class CrowdScene : IShowcaseScene
         int rows = (n + cols - 1) / cols;
         float cw = gw / cols, ch = h / rows;
         renderer.Begin(viewProj);
+        _all.Clear();
         for (int i = 0; i < n; i++)
         {
             var (s, sw, sh) = _crowd[i];
@@ -142,9 +152,9 @@ sealed class CrowdScene : IShowcaseScene
             s.X = x + (c + 0.5f) * cw;
             s.Y = y + h - (r + 1) * ch + ch * 0.05f + (sw == 640 && sh == 360 ? ch * 0.45f - 180 * scale : 0);
             s.ScaleX = scale; s.ScaleY = scale;
-            s.UpdateWorldTransform();
-            renderer.Draw(s);
+            _all.Add(s);
         }
+        _batch.Draw(_all, renderer.Batch, updateWorld: true);
         _culled = renderer.Batch.Culled;
         renderer.End();
     }

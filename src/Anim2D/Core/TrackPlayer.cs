@@ -496,9 +496,18 @@ namespace Anim2D
             _queue.Add((n, e, null));
         }
 
+        /// <summary>
+        /// Set on a <see cref="SkeletonBatch"/> worker thread: notes (start, end, events...) are kept, not sent, so game
+        /// callbacks never run off the game thread; the batch sends them afterwards with <see cref="SendNotes"/>.
+        /// </summary>
+        [ThreadStatic] internal static bool HoldNotes;
+
+        /// <summary>Sends the notes kept while a batch worker updated this player (on the calling thread, in order).</summary>
+        public void SendNotes() => Drain();
+
         void Drain()
         {
-            if (_draining) return;
+            if (_draining || HoldNotes) return;
             _draining = true;
             try
             {
