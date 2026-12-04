@@ -1,0 +1,23 @@
+{
+  "format": "anim2d-pages",
+  "version": 1,
+  "minReader": 1,
+  "pages": [
+    {
+      "image": "noodle.png",
+      "width": 1024,
+      "height": 256,
+      "premultiplied": false,
+      "filter": "linear",
+      "regions": [
+        {
+          "name": "body-skin",
+          "x": 2,
+          "y": 2,
+          "w": 896,
+          "h": 133
+        }
+      ]
+    }
+  ]
+}

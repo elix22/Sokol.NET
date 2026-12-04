@@ -1,0 +1,314 @@
+{
+  "format": "anim2d-rig",
+  "version": 1,
+  "minReader": 1,
+  "skeleton": {
+    "name": "hud",
+    "fps": 30
+  },
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "hud",
+      "parent": "root",
+      "x": 0.5,
+      "y": 179.5
+    },
+    {
+      "name": "selector",
+      "parent": "hud",
+      "x": -120,
+      "y": -100
+    },
+    {
+      "name": "fill",
+      "parent": "hud",
+      "x": -190,
+      "y": 100
+    }
+  ],
+  "slots": [
+    {
+      "name": "hud-panel",
+      "bone": "hud",
+      "attachment": "hud-panel"
+    },
+    {
+      "name": "hud-track",
+      "bone": "hud",
+      "attachment": "hud-track"
+    },
+    {
+      "name": "fill-fill",
+      "bone": "fill",
+      "attachment": "fill-fill"
+    },
+    {
+      "name": "hud-heart",
+      "bone": "hud",
+      "attachment": "hud-heart"
+    },
+    {
+      "name": "hud-btn-play",
+      "bone": "hud",
+      "attachment": "hud-btn-play"
+    },
+    {
+      "name": "hud-btn-shop",
+      "bone": "hud",
+      "attachment": "hud-btn-shop"
+    },
+    {
+      "name": "hud-btn-quit",
+      "bone": "hud",
+      "attachment": "hud-btn-quit"
+    },
+    {
+      "name": "selector-selector",
+      "bone": "selector",
+      "attachment": "selector-selector"
+    },
+    {
+      "name": "hit-play",
+      "bone": "hud",
+      "attachment": "hit-play"
+    },
+    {
+      "name": "hit-shop",
+      "bone": "hud",
+      "attachment": "hit-shop"
+    },
+    {
+      "name": "hit-quit",
+      "bone": "hud",
+      "attachment": "hit-quit"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "hud-panel": {
+          "hud-panel": {
+            "type": "image",
+            "width": 585,
+            "height": 305
+          }
+        },
+        "hud-track": {
+          "hud-track": {
+            "type": "image",
+            "y": 100,
+            "width": 393,
+            "height": 37
+          }
+        },
+        "fill-fill": {
+          "fill-fill": {
+            "type": "image",
+            "x": 190,
+            "width": 385,
+            "height": 29
+          }
+        },
+        "hud-heart": {
+          "hud-heart": {
+            "type": "image",
+            "x": -230,
+            "y": 98,
+            "width": 49,
+            "height": 45
+          }
+        },
+        "hud-btn-play": {
+          "hud-btn-play": {
+            "type": "image",
+            "x": -120,
+            "y": -50,
+            "width": 105,
+            "height": 75
+          }
+        },
+        "hud-btn-shop": {
+          "hud-btn-shop": {
+            "type": "image",
+            "y": -50,
+            "width": 105,
+            "height": 75
+          }
+        },
+        "hud-btn-quit": {
+          "hud-btn-quit": {
+            "type": "image",
+            "x": 120,
+            "y": -50,
+            "width": 105,
+            "height": 75
+          }
+        },
+        "selector-selector": {
+          "selector-selector": {
+            "type": "image",
+            "width": 85,
+            "height": 15
+          }
+        },
+        "hit-play": {
+          "hit-play": {
+            "type": "hitshape",
+            "shape": "rectangle",
+            "x": -120.5,
+            "y": -49.5,
+            "width": 100,
+            "height": 70
+          }
+        },
+        "hit-shop": {
+          "hit-shop": {
+            "type": "hitshape",
+            "shape": "rectangle",
+            "x": -0.49999648,
+            "y": -49.5,
+            "width": 100,
+            "height": 70
+          }
+        },
+        "hit-quit": {
+          "hit-quit": {
+            "type": "hitshape",
+            "shape": "rectangle",
+            "x": 119.5,
+            "y": -49.5,
+            "width": 100,
+            "height": 70
+          }
+        }
+      }
+    }
+  ],
+  "events": [],
+  "animations": [],
+  "stateMachines": [
+    {
+      "name": "menu",
+      "values": [
+        {
+          "name": "choice",
+          "kind": "number"
+        }
+      ],
+      "layers": [],
+      "listeners": [
+        {
+          "target": "hit-play",
+          "on": "click",
+          "actions": [
+            {
+              "do": "setNumber",
+              "name": "choice"
+            },
+            {
+              "do": "event",
+              "name": "choose"
+            }
+          ]
+        },
+        {
+          "target": "hit-shop",
+          "on": "click",
+          "actions": [
+            {
+              "do": "setNumber",
+              "name": "choice",
+              "number": 1
+            },
+            {
+              "do": "event",
+              "name": "choose"
+            }
+          ]
+        },
+        {
+          "target": "hit-quit",
+          "on": "click",
+          "actions": [
+            {
+              "do": "setNumber",
+              "name": "choice",
+              "number": 2
+            },
+            {
+              "do": "event",
+              "name": "choose"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "dataModels": [
+    {
+      "name": "hud",
+      "values": [
+        {
+          "name": "health",
+          "kind": "number",
+          "number": 1
+        },
+        {
+          "name": "tint",
+          "kind": "color",
+          "color": "5ad26e"
+        },
+        {
+          "name": "choice",
+          "kind": "number"
+        }
+      ],
+      "bindings": [
+        {
+          "value": "health",
+          "target": "boneScaleX",
+          "name": "fill",
+          "converters": [
+            {
+              "kind": "clamp",
+              "b": 1
+            },
+            {
+              "kind": "smooth",
+              "a": 8
+            }
+          ]
+        },
+        {
+          "value": "tint",
+          "target": "slotColor",
+          "name": "fill-fill"
+        },
+        {
+          "value": "choice",
+          "target": "machineNumber",
+          "name": "choice",
+          "machine": "menu",
+          "direction": "toSource"
+        },
+        {
+          "value": "choice",
+          "target": "boneX",
+          "name": "selector",
+          "converters": [
+            {
+              "kind": "mapRange",
+              "b": 2,
+              "c": -120,
+              "d": 120
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

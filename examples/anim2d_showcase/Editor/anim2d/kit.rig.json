@@ -1,0 +1,430 @@
+{
+  "format": "anim2d-rig",
+  "version": 1,
+  "minReader": 1,
+  "skeleton": {
+    "name": "kit",
+    "fps": 30
+  },
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "body",
+      "parent": "root",
+      "x": -23.5,
+      "y": 187.5
+    },
+    {
+      "name": "arm-front",
+      "parent": "body",
+      "x": 54,
+      "y": 80
+    },
+    {
+      "name": "head",
+      "parent": "body",
+      "x": 22,
+      "y": 114
+    },
+    {
+      "name": "leg-front",
+      "parent": "body",
+      "x": 26
+    },
+    {
+      "name": "arm-back",
+      "parent": "body",
+      "x": -28,
+      "y": 80
+    },
+    {
+      "name": "tail",
+      "parent": "body",
+      "x": -74,
+      "y": 32
+    },
+    {
+      "name": "leg-back",
+      "parent": "body",
+      "x": -34
+    }
+  ],
+  "slots": [
+    {
+      "name": "leg-back-leg",
+      "bone": "leg-back",
+      "attachment": "leg-back-leg"
+    },
+    {
+      "name": "tail-tail",
+      "bone": "tail",
+      "attachment": "tail-tail"
+    },
+    {
+      "name": "arm-back-arm",
+      "bone": "arm-back",
+      "attachment": "arm-back-arm"
+    },
+    {
+      "name": "body-torso",
+      "bone": "body",
+      "attachment": "body-torso"
+    },
+    {
+      "name": "leg-front-leg",
+      "bone": "leg-front",
+      "attachment": "leg-front-leg"
+    },
+    {
+      "name": "head-head",
+      "bone": "head",
+      "attachment": "head-head"
+    },
+    {
+      "name": "head-face",
+      "bone": "head",
+      "attachment": "head-face"
+    },
+    {
+      "name": "arm-front-arm",
+      "bone": "arm-front",
+      "attachment": "arm-front-arm"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "leg-back-leg": {
+          "leg-back-leg": {
+            "type": "image",
+            "x": -1,
+            "y": -54.5,
+            "width": 59,
+            "height": 162
+          }
+        },
+        "tail-tail": {
+          "tail-tail": {
+            "type": "image",
+            "x": -47,
+            "y": 51.5,
+            "width": 137,
+            "height": 146
+          }
+        },
+        "arm-back-arm": {
+          "arm-back-arm": {
+            "type": "image",
+            "x": -9,
+            "y": -49,
+            "width": 63,
+            "height": 143
+          }
+        },
+        "body-torso": {
+          "body-torso": {
+            "type": "image",
+            "x": 4,
+            "y": 42,
+            "width": 189,
+            "height": 153
+          }
+        },
+        "leg-front-leg": {
+          "leg-front-leg": {
+            "type": "image",
+            "x": 8,
+            "y": -54.5,
+            "width": 71,
+            "height": 164
+          }
+        },
+        "head-head": {
+          "head-head": {
+            "type": "image",
+            "y": 98,
+            "width": 205,
+            "height": 217
+          }
+        },
+        "head-face": {
+          "head-face": {
+            "type": "image",
+            "x": 18.5,
+            "y": 71.5,
+            "width": 192,
+            "height": 68
+          }
+        },
+        "arm-front-arm": {
+          "arm-front-arm": {
+            "type": "image",
+            "x": 10.5,
+            "y": -49,
+            "width": 68,
+            "height": 145
+          }
+        }
+      }
+    }
+  ],
+  "events": [],
+  "animations": [
+    {
+      "name": "idle",
+      "bones": {
+        "body": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": 0
+            },
+            {
+              "time": 0.8,
+              "value": -2
+            },
+            {
+              "time": 1,
+              "value": 0
+            }
+          ],
+          "scale": [
+            {
+              "time": 0,
+              "x": 1,
+              "y": 1
+            },
+            {
+              "time": 0.8,
+              "x": 1,
+              "y": 1.03
+            },
+            {
+              "time": 1,
+              "x": 1,
+              "y": 1
+            }
+          ]
+        },
+        "arm-front": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": 0
+            },
+            {
+              "time": 0.8,
+              "value": 4
+            },
+            {
+              "time": 1,
+              "value": 0
+            }
+          ]
+        },
+        "head": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": 0
+            },
+            {
+              "time": 0.8,
+              "value": 5
+            },
+            {
+              "time": 1,
+              "value": 0
+            }
+          ]
+        },
+        "tail": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": -12
+            },
+            {
+              "time": 0.8,
+              "value": 14
+            },
+            {
+              "time": 1,
+              "value": -12
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "wave",
+      "bones": {
+        "arm-front": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": 125
+            },
+            {
+              "time": 0.25,
+              "value": 145
+            },
+            {
+              "time": 0.5,
+              "value": 118
+            },
+            {
+              "time": 0.75,
+              "value": 145
+            },
+            {
+              "time": 1,
+              "value": 125
+            }
+          ]
+        },
+        "head": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": -6
+            },
+            {
+              "time": 0.5,
+              "value": -10
+            },
+            {
+              "time": 1,
+              "value": -6
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "jump",
+      "bones": {
+        "body": {
+          "translate": [
+            {
+              "time": 0,
+              "x": 0,
+              "y": 0
+            },
+            {
+              "time": 0.18,
+              "x": 0,
+              "y": -18
+            },
+            {
+              "time": 0.5,
+              "x": 0,
+              "y": 110
+            },
+            {
+              "time": 0.82,
+              "x": 0,
+              "y": -12
+            },
+            {
+              "time": 1,
+              "x": 0,
+              "y": 0
+            }
+          ]
+        },
+        "arm-front": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": 0
+            },
+            {
+              "time": 0.5,
+              "value": 150
+            },
+            {
+              "time": 1,
+              "value": 0
+            }
+          ]
+        },
+        "leg-front": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": 0
+            },
+            {
+              "time": 0.5,
+              "value": 35
+            },
+            {
+              "time": 0.82,
+              "value": -8
+            },
+            {
+              "time": 1,
+              "value": 0
+            }
+          ]
+        },
+        "arm-back": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": 0
+            },
+            {
+              "time": 0.5,
+              "value": -150
+            },
+            {
+              "time": 1,
+              "value": 0
+            }
+          ]
+        },
+        "tail": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": 0
+            },
+            {
+              "time": 0.5,
+              "value": -30
+            },
+            {
+              "time": 1,
+              "value": 0
+            }
+          ]
+        },
+        "leg-back": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": 0
+            },
+            {
+              "time": 0.5,
+              "value": -35
+            },
+            {
+              "time": 0.82,
+              "value": 8
+            },
+            {
+              "time": 1,
+              "value": 0
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

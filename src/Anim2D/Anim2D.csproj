@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Anim2D: a 2D skeletal animation runtime for Sokol.NET (design: GameEditor docs SKELETAL_2D_DESIGN.md).
+      Core/    pure C#, no graphics: data, posing, timelines, track player, draw lists.
+      Json/    project file reader and writer.
+      Render/  the renderer; depends only on the Sokol bindings (src/sokol).
+    It does NOT depend on src/Framework or Sokol.GUI. Games take it in with a source glob, the way they take in
+    src/Render2D; this project builds it standalone and hosts the all-platform shader compile.
+  -->
+  <PropertyGroup>
+    <AssemblyName>Sokol.Anim2D</AssemblyName>
+    <RootNamespace>Anim2D</RootNamespace>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="obj/**/*.cs" />
+    <Compile Remove="bin/**/*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../sokol/sokol.csproj" />
+  </ItemGroup>
+
+  <!-- All-platform shader compile: one sokol-shdc call writes one .cs holding all five back ends. The generated
+       files are committed and come along in a consumer's source glob, so games need no shader step for them. -->
+  <PropertyGroup>
+    <_A2DDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)'))</_A2DDir>
+    <_A2DRoot>$([MSBuild]::NormalizeDirectory('$(_A2DDir)', '..', '..'))</_A2DRoot>
+    <_A2DHost Condition="$([MSBuild]::IsOSPlatform('Windows'))">windows</_A2DHost>
+    <_A2DHost Condition="$([MSBuild]::IsOSPlatform('Linux'))">linux</_A2DHost>
+    <_A2DHost Condition="$([MSBuild]::IsOSPlatform('OSX'))">osx</_A2DHost>
+    <_A2DArch>$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)</_A2DArch>
+    <_A2DShdc>$(_A2DRoot)tools/bin/$(_A2DHost)/$(_A2DArch)/sokol-shdc</_A2DShdc>
+    <_A2DShdc Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(_A2DShdc).exe</_A2DShdc>
+    <_A2DSlang>glsl430:hlsl5:metal_macos:metal_ios:glsl300es</_A2DSlang>
+    <_A2DSkelGlsl>$(_A2DDir)Render/shaders/skeleton.glsl</_A2DSkelGlsl>
+    <_A2DSkelOut>$(_A2DDir)Render/shaders/compiled/skeleton_shader.cs</_A2DSkelOut>
+  </PropertyGroup>
+
+  <Target Name="CompileAnim2DSkeletonShader" BeforeTargets="BeforeBuild" Inputs="$(_A2DSkelGlsl)" Outputs="$(_A2DSkelOut)">
+    <MakeDir Directories="$(_A2DDir)Render/shaders/compiled" />
+    <Message Text="Compiling Anim2D shader: skeleton.glsl (all platforms)" Importance="high" />
+    <Exec Command="&quot;$(_A2DShdc)&quot; --input &quot;$(_A2DSkelGlsl)&quot; --output &quot;$(_A2DSkelOut)&quot; --module a2d --slang &quot;$(_A2DSlang)&quot; --reflection -f sokol_csharp" />
+  </Target>
+
+  <Target Name="CompileShaders" DependsOnTargets="CompileAnim2DSkeletonShader" />
+
+</Project>

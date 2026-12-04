@@ -337,6 +337,7 @@ namespace GameEditor.Framework.Scripting
 
             // After the scripts: sprite animations show the frame for this moment, a clip a script just chose too.
             Scene.SpriteAnimSystem.Update(ECS.ECSWorld.Instance, deltaTime);
+            Scene.Skeleton2DSystem.Update(ECS.ECSWorld.Instance, deltaTime);
             // And the animation players: a clip's pose for this moment (animation comes after the scripts' update), its events to the scripts.
             Animation.AnimationSystem.EventSink ??= DispatchAnimationEvent;
             Diagnostics.Profiler.Begin(_profAnimation);

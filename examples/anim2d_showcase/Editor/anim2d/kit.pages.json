@@ -1,0 +1,72 @@
+{
+  "format": "anim2d-pages",
+  "version": 1,
+  "minReader": 1,
+  "pages": [
+    {
+      "image": "kit.png",
+      "width": 512,
+      "height": 512,
+      "premultiplied": false,
+      "filter": "linear",
+      "regions": [
+        {
+          "name": "leg-back-leg",
+          "x": 286,
+          "y": 2,
+          "w": 59,
+          "h": 162
+        },
+        {
+          "name": "tail-tail",
+          "x": 195,
+          "y": 223,
+          "w": 137,
+          "h": 146
+        },
+        {
+          "name": "arm-back-arm",
+          "x": 408,
+          "y": 223,
+          "w": 63,
+          "h": 143
+        },
+        {
+          "name": "body-torso",
+          "x": 2,
+          "y": 223,
+          "w": 189,
+          "h": 153
+        },
+        {
+          "name": "leg-front-leg",
+          "x": 211,
+          "y": 2,
+          "w": 71,
+          "h": 164
+        },
+        {
+          "name": "head-head",
+          "x": 2,
+          "y": 2,
+          "w": 205,
+          "h": 217
+        },
+        {
+          "name": "head-face",
+          "x": 2,
+          "y": 380,
+          "w": 192,
+          "h": 68
+        },
+        {
+          "name": "arm-front-arm",
+          "x": 336,
+          "y": 223,
+          "w": 68,
+          "h": 145
+        }
+      ]
+    }
+  ]
+}

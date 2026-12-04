@@ -1,0 +1,167 @@
+using System;
+using System.Collections.Generic;
+
+namespace Anim2D
+{
+    /// <summary>How a slot's pixels combine with what is already drawn.</summary>
+    public enum SlotBlend : byte { Normal, Additive, Multiply, Screen }
+
+    /// <summary>
+    /// Everything loaded from one skeleton file. Read-only after loading and shared by every
+    /// <see cref="SkeletonInstance"/> made from it.
+    /// </summary>
+    public sealed class SkeletonData
+    {
+        public string Name = "";
+        /// <summary>Bones, each parent before its children; index 0 is the root.</summary>
+        public readonly List<BoneData> Bones = new();
+        /// <summary>Slots in setup draw order.</summary>
+        public readonly List<SlotData> Slots = new();
+        public readonly List<SkinData> Skins = new();
+        public SkinData? DefaultSkin;
+        public readonly List<EventData> Events = new();
+        public readonly List<AnimationData> Animations = new();
+        /// <summary>Constraints, applied after animation in <see cref="ConstraintData.Order"/> (then list order).</summary>
+        public readonly List<ConstraintData> Constraints = new();
+        /// <summary>Frames per second the keys were authored at (editor information; playback is continuous).</summary>
+        public float Fps = 30f;
+        /// <summary>The size physics forces are measured in, so a character loaded bigger or smaller moves the same.</summary>
+        public float ReferenceScale = 100f;
+        /// <summary>Other skeletons shown inside slots (<see cref="NestedSkeletonAttachment"/>), by name. Filled by the game.</summary>
+        public readonly Dictionary<string, SkeletonData> Nested = new();
+        /// <summary>Slots kept just above or below another whatever the draw order says, applied in this order.</summary>
+        public readonly List<DrawRule> DrawRules = new();
+        /// <summary>Groups of slots of which only one is shown.</summary>
+        public readonly List<SoloData> Solos = new();
+        /// <summary>State machines that choose the animations from data values.</summary>
+        public readonly List<StateMachineData> StateMachines = new();
+        /// <summary>Data models: typed values a game sets and reads, bound to properties.</summary>
+        public readonly List<DataModelData> DataModels = new();
+
+        public BoneData? FindBone(string name) { foreach (var b in Bones) if (b.Name == name) return b; return null; }
+        public SlotData? FindSlot(string name) { foreach (var s in Slots) if (s.Name == name) return s; return null; }
+        public SkinData? FindSkin(string name) { foreach (var s in Skins) if (s.Name == name) return s; return null; }
+        public EventData? FindEvent(string name) { foreach (var e in Events) if (e.Name == name) return e; return null; }
+        public AnimationData? FindAnimation(string name) { foreach (var a in Animations) if (a.Name == name) return a; return null; }
+    }
+
+    public sealed class BoneData
+    {
+        public readonly int Index;
+        public readonly string Name;
+        public readonly BoneData? Parent;
+        public float Length;
+        public float X, Y, Rotation, ScaleX = 1, ScaleY = 1, ShearX, ShearY;
+        public bool InheritTranslation = true, InheritRotation = true, InheritScale = true, InheritReflection = true;
+        /// <summary>Only active while a skin that lists it is worn (<see cref="SkinData.Bones"/>).</summary>
+        public bool SkinRequired;
+
+        public BoneData(int index, string name, BoneData? parent)
+        {
+            if (index < 0) throw new ArgumentOutOfRangeException(nameof(index));
+            Index = index; Name = name ?? throw new ArgumentNullException(nameof(name)); Parent = parent;
+        }
+
+        public override string ToString() => Name;
+    }
+
+    public sealed class SlotData
+    {
+        public readonly int Index;
+        public readonly string Name;
+        public readonly BoneData Bone;
+        public Rgba Color = Rgba.White;
+        /// <summary>Dark colour for two-colour tinting; null when the slot uses plain tinting.</summary>
+        public Rgba? DarkColor;
+        /// <summary>Name of the attachment shown in the setup pose, or null for none.</summary>
+        public string? AttachmentName;
+        public SlotBlend Blend = SlotBlend.Normal;
+
+        public SlotData(int index, string name, BoneData bone)
+        {
+            Index = index; Name = name ?? throw new ArgumentNullException(nameof(name)); Bone = bone ?? throw new ArgumentNullException(nameof(bone));
+        }
+
+        public override string ToString() => Name;
+    }
+
+    /// <summary>A named signal keyed in animations, with optional values handed to the game.</summary>
+    public sealed class EventData
+    {
+        public readonly string Name;
+        public int Int;
+        public float Float;
+        public string? String;
+        /// <summary>Sound reference; the runtime never plays it, the game does.</summary>
+        public string? AudioPath;
+        public float Volume = 1f, Balance;
+
+        public EventData(string name) { Name = name ?? throw new ArgumentNullException(nameof(name)); }
+        public override string ToString() => Name;
+    }
+
+    /// <summary>An event fired by playback, with the values of its key.</summary>
+    public sealed class AnimEvent
+    {
+        public readonly EventData Data;
+        public readonly float Time;
+        public int Int;
+        public float Float;
+        public string? String;
+        public float Volume, Balance;
+
+        public AnimEvent(float time, EventData data)
+        {
+            Data = data ?? throw new ArgumentNullException(nameof(data));
+            Time = time;
+            Int = data.Int; Float = data.Float; String = data.String; Volume = data.Volume; Balance = data.Balance;
+        }
+
+        public override string ToString() => Data.Name;
+    }
+
+    /// <summary>
+    /// A named set of attachments, keyed by slot and placeholder name. A skin can also bring bones that
+    /// are active only while it is worn (milestone 4).
+    /// </summary>
+    public sealed class SkinData
+    {
+        public readonly string Name;
+        readonly Dictionary<(int slot, string name), Attachment> _entries = new();
+
+        public SkinData(string name) { Name = name ?? throw new ArgumentNullException(nameof(name)); }
+
+        /// <summary>Bones marked <see cref="BoneData.SkinRequired"/> that this skin brings (a tail only one costume has).</summary>
+        public readonly List<BoneData> Bones = new();
+        /// <summary>Constraints marked <see cref="ConstraintData.SkinRequired"/> that this skin brings.</summary>
+        public readonly List<ConstraintData> Constraints = new();
+
+        public int Count => _entries.Count;
+
+        public void Set(int slotIndex, string placeholder, Attachment attachment)
+        {
+            ArgumentNullException.ThrowIfNull(attachment);
+            _entries[(slotIndex, placeholder)] = attachment;
+        }
+
+        public Attachment? Get(int slotIndex, string placeholder) =>
+            _entries.TryGetValue((slotIndex, placeholder), out var a) ? a : null;
+
+        public bool Remove(int slotIndex, string placeholder) => _entries.Remove((slotIndex, placeholder));
+
+        /// <summary>Adds every entry of <paramref name="other"/>, replacing entries with the same key.</summary>
+        public void AddSkin(SkinData other)
+        {
+            foreach (var kv in other._entries) _entries[kv.Key] = kv.Value;
+            foreach (var b in other.Bones) if (!Bones.Contains(b)) Bones.Add(b);
+            foreach (var c in other.Constraints) if (!Constraints.Contains(c)) Constraints.Add(c);
+        }
+
+        public IEnumerable<(int slot, string name, Attachment attachment)> Entries()
+        {
+            foreach (var kv in _entries) yield return (kv.Key.slot, kv.Key.name, kv.Value);
+        }
+
+        public override string ToString() => Name;
+    }
+}

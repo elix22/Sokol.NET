@@ -1,0 +1,61 @@
+{
+ "name": "lantern",
+ "imagePath": "lantern_tex.png",
+ "width": 256,
+ "height": 256,
+ "SubTexture": [
+  {
+   "name": "post",
+   "x": 1,
+   "y": 1,
+   "width": 20,
+   "height": 200
+  },
+  {
+   "name": "arm",
+   "x": 22,
+   "y": 1,
+   "width": 120,
+   "height": 14
+  },
+  {
+   "name": "chain",
+   "x": 143,
+   "y": 1,
+   "width": 6,
+   "height": 60
+  },
+  {
+   "name": "lamp",
+   "x": 150,
+   "y": 1,
+   "width": 50,
+   "height": 60
+  },
+  {
+   "name": "flame_a",
+   "x": 201,
+   "y": 1,
+   "width": 20,
+   "height": 30
+  },
+  {
+   "name": "flame_b",
+   "x": 222,
+   "y": 1,
+   "width": 20,
+   "height": 30,
+   "frameX": -2,
+   "frameY": -4,
+   "frameWidth": 22,
+   "frameHeight": 34
+  },
+  {
+   "name": "banner",
+   "x": 1,
+   "y": 202,
+   "width": 50,
+   "height": 70
+  }
+ ]
+}

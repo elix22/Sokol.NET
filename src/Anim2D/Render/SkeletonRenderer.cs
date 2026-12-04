@@ -1,0 +1,292 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using Sokol;
+using static Sokol.SG;
+using static Sokol.SGlue;
+using static skeleton_shader_cs_a2d.Shaders;
+
+namespace Anim2D.Render
+{
+    /// <summary>Colour format, depth format and sample count of the pass the renderer draws into.</summary>
+    public struct PassFormat
+    {
+        public sg_pixel_format Color, Depth;
+        public int Samples;
+
+        /// <summary>The swapchain as the app set it up.</summary>
+        public static PassFormat Swapchain()
+        {
+            var sc = sglue_swapchain();
+            return new PassFormat { Color = sc.color_format, Depth = sc.depth_format, Samples = sc.sample_count };
+        }
+    }
+
+    /// <summary>
+    /// Draws skeletons with Sokol: indexed, textured, premultiplied alpha, two-colour tint, normal, additive, multiply
+    /// and screen blending. It draws inside the pass the game has open and clears nothing:
+    /// <code>
+    ///   renderer.Begin(viewProjection);
+    ///   renderer.Draw(skeleton);
+    ///   renderer.End();
+    /// </code>
+    /// Must be used on the thread that owns the Sokol graphics context.
+    /// </summary>
+    public sealed unsafe class SkeletonRenderer : IDisposable
+    {
+        readonly PassFormat _format;
+        readonly DrawList _list = new();
+        sg_shader _shader;
+        readonly Dictionary<(BlendState, bool), sg_pipeline> _pipelines = new();
+        sg_buffer _vbuf, _ibuf;
+        int _vcap = 16384, _icap = 24576;
+        bool _grow;
+        sg_sampler _linear, _nearest;
+        sg_image _whiteImg;
+        sg_view _whiteView;
+        Matrix4x4 _viewProj;
+        bool _inBatch;
+
+        /// <summary>When true, skeletons are depth-tested against what is already drawn (depth is not written).</summary>
+        public bool DepthTest;
+
+        /// <summary>Draw calls made by the last <see cref="End"/>.</summary>
+        public int LastDrawCalls { get; private set; }
+
+        public SkeletonRenderer() : this(PassFormat.Swapchain()) { }
+
+        public SkeletonRenderer(PassFormat format)
+        {
+            _format = format;
+            _shader = sg_make_shader(a2d_skel_shader_desc(sg_query_backend()));
+            MakeBuffers();
+            _linear = MakeSampler(sg_filter.SG_FILTER_LINEAR);
+            _nearest = MakeSampler(sg_filter.SG_FILTER_NEAREST);
+            uint white = 0xFFFFFFFFu;
+            _whiteImg = sg_make_image(new sg_image_desc
+            {
+                width = 1, height = 1, pixel_format = sg_pixel_format.SG_PIXELFORMAT_RGBA8,
+                data = { mip_levels = { [0] = new sg_range { ptr = &white, size = 4 } } }, label = "a2d-white",
+            });
+            _whiteView = sg_make_view(new sg_view_desc { texture = { image = _whiteImg }, label = "a2d-white-view" });
+        }
+
+        static sg_sampler MakeSampler(sg_filter f) => sg_make_sampler(new sg_sampler_desc
+        {
+            min_filter = f, mag_filter = f,
+            wrap_u = sg_wrap.SG_WRAP_CLAMP_TO_EDGE, wrap_v = sg_wrap.SG_WRAP_CLAMP_TO_EDGE,
+            label = "a2d-sampler",
+        });
+
+        void MakeBuffers()
+        {
+            _vbuf = sg_make_buffer(new sg_buffer_desc
+            {
+                size = (nuint)(_vcap * sizeof(DrawVertex)),
+                usage = { vertex_buffer = true, stream_update = true },
+                label = "a2d-vertices",
+            });
+            _ibuf = sg_make_buffer(new sg_buffer_desc
+            {
+                size = (nuint)(_icap * sizeof(ushort)),
+                usage = { index_buffer = true, stream_update = true },
+                label = "a2d-indices",
+            });
+        }
+
+        sg_pipeline Pipeline(BlendState blend, bool depth)
+        {
+            if (_pipelines.TryGetValue((blend, depth), out var pip)) return pip;
+            var desc = new sg_pipeline_desc
+            {
+                shader = _shader,
+                primitive_type = sg_primitive_type.SG_PRIMITIVETYPE_TRIANGLES,
+                index_type = sg_index_type.SG_INDEXTYPE_UINT16,
+                cull_mode = sg_cull_mode.SG_CULLMODE_NONE,
+                sample_count = _format.Samples,
+                label = "a2d-skeleton",
+            };
+            desc.depth.pixel_format = _format.Depth;
+            desc.depth.compare = depth ? sg_compare_func.SG_COMPAREFUNC_LESS_EQUAL : sg_compare_func.SG_COMPAREFUNC_ALWAYS;
+            desc.depth.write_enabled = false;
+            desc.colors[0].pixel_format = _format.Color;
+            var b = new sg_blend_state
+            {
+                enabled = true,
+                src_factor_alpha = sg_blend_factor.SG_BLENDFACTOR_ONE,
+                dst_factor_alpha = sg_blend_factor.SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+            };
+            switch (blend)
+            {
+                case BlendState.Multiply:
+                    b.src_factor_rgb = sg_blend_factor.SG_BLENDFACTOR_DST_COLOR;
+                    b.dst_factor_rgb = sg_blend_factor.SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+                    break;
+                case BlendState.Screen:
+                    b.src_factor_rgb = sg_blend_factor.SG_BLENDFACTOR_ONE;
+                    b.dst_factor_rgb = sg_blend_factor.SG_BLENDFACTOR_ONE_MINUS_SRC_COLOR;
+                    break;
+                default:
+                    b.src_factor_rgb = sg_blend_factor.SG_BLENDFACTOR_ONE;
+                    b.dst_factor_rgb = sg_blend_factor.SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+                    break;
+            }
+            desc.colors[0].blend = b;
+            desc.layout.buffers[0].stride = sizeof(DrawVertex);
+            desc.layout.attrs[ATTR_a2d_skel_pos] = new sg_vertex_attr_state { offset = 0, format = sg_vertex_format.SG_VERTEXFORMAT_FLOAT2 };
+            desc.layout.attrs[ATTR_a2d_skel_uv] = new sg_vertex_attr_state { offset = 8, format = sg_vertex_format.SG_VERTEXFORMAT_FLOAT2 };
+            desc.layout.attrs[ATTR_a2d_skel_light] = new sg_vertex_attr_state { offset = 16, format = sg_vertex_format.SG_VERTEXFORMAT_UBYTE4N };
+            desc.layout.attrs[ATTR_a2d_skel_dark] = new sg_vertex_attr_state { offset = 20, format = sg_vertex_format.SG_VERTEXFORMAT_UBYTE4N };
+            pip = sg_make_pipeline(desc);
+            _pipelines[(blend, depth)] = pip;
+            return pip;
+        }
+
+        /// <summary>Starts a batch drawn with <paramref name="viewProjection"/> (world units to clip space).</summary>
+        public void Begin(in Matrix4x4 viewProjection)
+        {
+            if (_inBatch) throw new InvalidOperationException("Begin called twice without End");
+            _inBatch = true;
+            _viewProj = viewProjection;
+            _list.Clear();
+            if (_grow)
+            {
+                _grow = false;
+                sg_destroy_buffer(_vbuf); sg_destroy_buffer(_ibuf);
+                MakeBuffers();
+            }
+        }
+
+        /// <summary>Adds a skeleton to the batch. Its world transforms must be up to date.</summary>
+        public void Draw(SkeletonInstance skeleton)
+        {
+            if (!_inBatch) throw new InvalidOperationException("Draw called outside Begin/End");
+            _list.Add(skeleton);
+        }
+
+        /// <summary>Adds a prepared draw list to the batch.</summary>
+        public DrawList Batch => _list;
+
+        /// <summary>Uploads the batch and issues its draw calls into the open pass.</summary>
+        public void End()
+        {
+            if (!_inBatch) throw new InvalidOperationException("End called without Begin");
+            _inBatch = false;
+            LastDrawCalls = 0;
+            if (_list.IndexCount == 0) return;
+
+            int vbytes = _list.VertexCount * sizeof(DrawVertex), ibytes = _list.IndexCount * sizeof(ushort);
+            if (sg_query_buffer_will_overflow(_vbuf, (nuint)vbytes) || sg_query_buffer_will_overflow(_ibuf, (nuint)ibytes))
+            {
+                // Too much for this frame's buffers: grow them before the next batch and skip this one.
+                while (_vcap * sizeof(DrawVertex) < vbytes * 2) _vcap *= 2;
+                while (_icap * sizeof(ushort) < ibytes * 2) _icap *= 2;
+                _grow = true;
+                return;
+            }
+
+            int voff, ioff;
+            fixed (DrawVertex* v = _list.Vertices) voff = sg_append_buffer(_vbuf, new sg_range { ptr = v, size = (nuint)vbytes });
+            fixed (ushort* ix = _list.Indices) ioff = sg_append_buffer(_ibuf, new sg_range { ptr = ix, size = (nuint)ibytes });
+
+            var vp = _viewProj;
+            sg_pipeline current = default;
+            foreach (var run in _list.Runs)
+            {
+                var pip = Pipeline(run.Blend, DepthTest);
+                if (pip.id != current.id)
+                {
+                    sg_apply_pipeline(pip);
+                    sg_apply_uniforms(UB_a2d_skel_params, new sg_range { ptr = &vp, size = (nuint)sizeof(Matrix4x4) });
+                    current = pip;
+                }
+                var bind = new sg_bindings();
+                bind.vertex_buffers[0] = _vbuf;
+                bind.vertex_buffer_offsets[0] = voff + run.VertexStart * sizeof(DrawVertex);
+                bind.index_buffer = _ibuf;
+                bind.index_buffer_offset = ioff;
+                var page = run.Page;
+                bind.views[VIEW_a2d_skel_tex] = page != null && page.RendererHandle != 0 ? new sg_view { id = page.RendererHandle } : _whiteView;
+                bind.samplers[SMP_a2d_skel_smp] = page == null || page.Linear ? _linear : _nearest;
+                sg_apply_bindings(bind);
+                sg_draw((uint)run.IndexStart, (uint)run.IndexCount, 1);
+                LastDrawCalls++;
+            }
+        }
+
+        public void Dispose()
+        {
+            foreach (var p in _pipelines.Values) sg_destroy_pipeline(p);
+            _pipelines.Clear();
+            sg_destroy_buffer(_vbuf); sg_destroy_buffer(_ibuf);
+            sg_destroy_sampler(_linear); sg_destroy_sampler(_nearest);
+            sg_destroy_view(_whiteView); sg_destroy_image(_whiteImg);
+            sg_destroy_shader(_shader);
+        }
+    }
+
+    /// <summary>Loads texture page images into Sokol textures and frees them.</summary>
+    public static unsafe class PageTextures
+    {
+        /// <summary>
+        /// Decodes a PNG or JPEG for <paramref name="page"/> and makes its texture. Images not marked premultiplied are
+        /// premultiplied here, because the renderer always expects premultiplied textures.
+        /// </summary>
+        public static void Load(TexturePage page, ReadOnlySpan<byte> encoded)
+        {
+            int w = 0, h = 0, ch = 0;
+            byte* px = StbImage.stbi_load_csharp(in encoded[0], encoded.Length, ref w, ref h, ref ch, 4);
+            if (px == null) throw new InvalidOperationException($"cannot decode '{page.ImagePath}': {StbImage.stbi_failure_reason_csharp()}");
+            try { LoadRgba8(page, new ReadOnlySpan<byte>(px, w * h * 4), w, h, page.Premultiplied); }
+            finally { StbImage.stbi_image_free_csharp(px); }
+        }
+
+        /// <summary>Makes the texture for <paramref name="page"/> from RGBA8 pixels, top row first.</summary>
+        public static void LoadRgba8(TexturePage page, ReadOnlySpan<byte> rgba, int width, int height, bool premultiplied)
+        {
+            if (rgba.Length < width * height * 4) throw new ArgumentException("not enough pixels", nameof(rgba));
+            Unload(page);
+            byte[]? copy = null;
+            if (!premultiplied)
+            {
+                copy = rgba.Slice(0, width * height * 4).ToArray();
+                for (int i = 0; i < copy.Length; i += 4)
+                {
+                    int a = copy[i + 3];
+                    copy[i] = (byte)((copy[i] * a + 127) / 255);
+                    copy[i + 1] = (byte)((copy[i + 1] * a + 127) / 255);
+                    copy[i + 2] = (byte)((copy[i + 2] * a + 127) / 255);
+                }
+                rgba = copy;
+            }
+            sg_image img;
+            fixed (byte* p = rgba)
+            {
+                img = sg_make_image(new sg_image_desc
+                {
+                    width = width, height = height, pixel_format = sg_pixel_format.SG_PIXELFORMAT_RGBA8,
+                    data = { mip_levels = { [0] = new sg_range { ptr = p, size = (nuint)(width * height * 4) } } },
+                    label = "a2d-page",
+                });
+            }
+            var view = sg_make_view(new sg_view_desc { texture = { image = img }, label = "a2d-page-view" });
+            page.Width = width; page.Height = height;
+            page.Premultiplied = true;
+            page.RendererHandle = view.id;
+            _images[view.id] = img;
+        }
+
+        static readonly Dictionary<uint, sg_image> _images = new();
+
+        public static void Unload(TexturePage page)
+        {
+            if (page.RendererHandle == 0) return;
+            if (_images.Remove(page.RendererHandle, out var img))
+            {
+                sg_destroy_view(new sg_view { id = page.RendererHandle });
+                sg_destroy_image(img);
+            }
+            page.RendererHandle = 0;
+        }
+    }
+}

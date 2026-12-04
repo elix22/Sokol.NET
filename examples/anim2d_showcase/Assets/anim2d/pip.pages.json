@@ -1,0 +1,100 @@
+{
+  "format": "anim2d-pages",
+  "version": 1,
+  "minReader": 1,
+  "pages": [
+    {
+      "image": "pip.png",
+      "width": 512,
+      "height": 512,
+      "premultiplied": false,
+      "filter": "linear",
+      "regions": [
+        {
+          "name": "scarf-3-scarf-3",
+          "x": 144,
+          "y": 195,
+          "w": 73,
+          "h": 79
+        },
+        {
+          "name": "scarf-2-scarf-2",
+          "x": 221,
+          "y": 195,
+          "w": 84,
+          "h": 68
+        },
+        {
+          "name": "scarf-1-scarf-1",
+          "x": 309,
+          "y": 195,
+          "w": 93,
+          "h": 63
+        },
+        {
+          "name": "body-torso",
+          "x": 2,
+          "y": 2,
+          "w": 173,
+          "h": 189
+        },
+        {
+          "name": "body-feet",
+          "x": 2,
+          "y": 328,
+          "w": 151,
+          "h": 41
+        },
+        {
+          "name": "ear-left-2-ear-left-2",
+          "x": 2,
+          "y": 195,
+          "w": 65,
+          "h": 129
+        },
+        {
+          "name": "ear-left-1-ear-left-1",
+          "x": 368,
+          "y": 2,
+          "w": 65,
+          "h": 137
+        },
+        {
+          "name": "ear-right-2-ear-right-2",
+          "x": 71,
+          "y": 195,
+          "w": 69,
+          "h": 127
+        },
+        {
+          "name": "ear-right-1-ear-right-1",
+          "x": 437,
+          "y": 2,
+          "w": 69,
+          "h": 137
+        },
+        {
+          "name": "head-head",
+          "x": 179,
+          "y": 2,
+          "w": 185,
+          "h": 161
+        },
+        {
+          "name": "head-face",
+          "x": 406,
+          "y": 195,
+          "w": 87,
+          "h": 62
+        },
+        {
+          "name": "body-scarf-wrap",
+          "x": 157,
+          "y": 328,
+          "w": 147,
+          "h": 35
+        }
+      ]
+    }
+  ]
+}

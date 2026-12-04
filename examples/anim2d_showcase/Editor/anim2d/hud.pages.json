@@ -1,0 +1,72 @@
+{
+  "format": "anim2d-pages",
+  "version": 1,
+  "minReader": 1,
+  "pages": [
+    {
+      "image": "hud.png",
+      "width": 1024,
+      "height": 512,
+      "premultiplied": false,
+      "filter": "linear",
+      "regions": [
+        {
+          "name": "hud-panel",
+          "x": 2,
+          "y": 2,
+          "w": 585,
+          "h": 305
+        },
+        {
+          "name": "hud-track",
+          "x": 2,
+          "y": 311,
+          "w": 393,
+          "h": 37
+        },
+        {
+          "name": "fill-fill",
+          "x": 399,
+          "y": 311,
+          "w": 385,
+          "h": 29
+        },
+        {
+          "name": "hud-heart",
+          "x": 918,
+          "y": 2,
+          "w": 49,
+          "h": 45
+        },
+        {
+          "name": "hud-btn-play",
+          "x": 591,
+          "y": 2,
+          "w": 105,
+          "h": 75
+        },
+        {
+          "name": "hud-btn-shop",
+          "x": 700,
+          "y": 2,
+          "w": 105,
+          "h": 75
+        },
+        {
+          "name": "hud-btn-quit",
+          "x": 809,
+          "y": 2,
+          "w": 105,
+          "h": 75
+        },
+        {
+          "name": "selector-selector",
+          "x": 788,
+          "y": 311,
+          "w": 85,
+          "h": 15
+        }
+      ]
+    }
+  ]
+}

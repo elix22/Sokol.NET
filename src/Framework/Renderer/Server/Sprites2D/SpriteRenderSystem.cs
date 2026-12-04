@@ -28,7 +28,7 @@ namespace GameEditor.Framework.Renderer.Server.Sprites2D
             public Vector3 Origin, AxisX, AxisY;
             public Vector4 Uv;
             public uint Rgba;
-            public int TileLayer;       // -1: a sprite; else the index of a layer in _tileLayers
+            public int TileLayer;       // -1: a sprite; -2 - n: skeleton n of _skeletons; else the index of a layer in _tileLayers
         }
 
         // One layer of one tile map entity, for this view.
@@ -45,22 +45,31 @@ namespace GameEditor.Framework.Renderer.Server.Sprites2D
         private static ulong[] _keys  = new ulong[1024];
         private static int[]   _order = new int[1024];
         private static LayerItem[] _tileLayers = new LayerItem[16];
+        // 2D skeletons of this view (drawn in their sorted place: the sprite batch is flushed around each).
+        private static (Anim2D.SkeletonInstance Instance, Matrix4x4 Model)[] _skeletons = new (Anim2D.SkeletonInstance, Matrix4x4)[8];
+        private static Anim2D.Render.SkeletonRenderer? _skelSwapchain, _skelOffscreen;
 
         /// <summary>Quads (sprites and tiles) and draw calls of the last view drawn.</summary>
         public static int LastSprites, LastDrawCalls;
 
         public static void BeginFrame() { _batch.BeginFrame(); WorldParticles.BeginFrame(); }
 
-        public static void Shutdown() { WorldParticles.Shutdown(); _batch.Dispose(); }
+        public static void Shutdown()
+        {
+            WorldParticles.Shutdown(); _batch.Dispose();
+            _skelSwapchain?.Dispose(); _skelOffscreen?.Dispose();
+            _skelSwapchain = _skelOffscreen = null;
+        }
 
         public static void Draw(ECSWorld world, in Matrix4x4 viewProj, bool offscreen)
         {
             LastSprites = 0; LastDrawCalls = 0;
             bool sprites = world.HasAnyComponent<SpriteRenderer>(), maps = world.HasAnyComponent<TilemapRenderer>();
+            bool skeletons = world.HasAnyComponent<Skeleton2DRenderer>();
             bool particles = WorldParticles.AnyToDraw;
-            if (!sprites && !maps && !particles) return;
+            if (!sprites && !maps && !particles && !skeletons) return;
 
-            int count = 0, layers = 0;
+            int count = 0, layers = 0, skels = 0;
             if (sprites)
                 foreach (var row in world.Query<ActiveFlag, SpriteRenderer, Transform>()
                                          .EnumerateWithEntities<ActiveFlag, SpriteRenderer, Transform>())
@@ -127,21 +136,50 @@ namespace GameEditor.Framework.Renderer.Server.Sprites2D
                         count++;
                     }
                 }
+            if (skeletons)
+                foreach (var row in world.Query<ActiveFlag, Skeleton2DRenderer, Transform>()
+                                         .EnumerateWithEntities<ActiveFlag, Skeleton2DRenderer, Transform>())
+                {
+                    if (!row.Item1.Value.Active) continue;
+                    ref Skeleton2DRenderer sk = ref row.Item2.Value;
+                    if (!sk.Visible || sk.Color.W <= 0f) continue;
+                    if (!Scene.Skeleton2DSystem.Sync(ref sk)) continue;
+                    Matrix4x4 model = Transform.GetWorldMatrix(world, row.Item3.Value);
+                    float unit = 1f / MathF.Max(1e-4f, sk.PixelsPerUnit);
+                    if (skels == _skeletons.Length) Array.Resize(ref _skeletons, skels * 2);
+                    _skeletons[skels] = (sk.Instance!, Matrix4x4.CreateScale(unit, unit, 1f) * model);
+                    Room(count);
+                    _items[count] = new Item { TileLayer = -2 - skels };
+                    _keys[count]  = SpriteGeometry.DrawKey(sk.Layer, sk.Order, model.Translation, in viewProj);
+                    _order[count] = count;
+                    skels++;
+                    count++;
+                }
             if (count == 0 && !particles) return;
 
             Array.Sort(_keys, _order, 0, count);
 
             bool invertible = Matrix4x4.Invert(viewProj, out Matrix4x4 inverse);
+            int quads = 0, calls = 0;
             _batch.Begin();
             for (int i = 0; i < count; i++)
             {
                 ref readonly Item it = ref _items[_order[i]];
-                if (it.TileLayer < 0) _batch.Draw(it.View, it.Nearest, it.Origin, it.AxisX, it.AxisY, it.Uv, it.Rgba);
+                if (it.TileLayer == -1) _batch.Draw(it.View, it.Nearest, it.Origin, it.AxisX, it.AxisY, it.Uv, it.Rgba);
+                else if (it.TileLayer < -1)
+                {
+                    // A skeleton draws with its own pipeline: what the batch holds goes first, in order.
+                    _batch.Flush(in viewProj, offscreen);
+                    quads += _batch.SpriteCount; calls += _batch.DrawCalls;
+                    _batch.Begin();
+                    calls += DrawSkeleton(in _skeletons[-2 - it.TileLayer], in viewProj, offscreen);
+                }
                 else DrawLayer(in _tileLayers[it.TileLayer], in inverse, invertible);
             }
             _batch.Flush(in viewProj, offscreen);
-            LastSprites = _batch.SpriteCount;
-            LastDrawCalls = _batch.DrawCalls;
+            LastSprites = quads + _batch.SpriteCount;
+            LastDrawCalls = calls + _batch.DrawCalls;
+            Array.Clear(_skeletons, 0, skels);      // the characters are not held on to between frames
             // The particles after the sprites, in their own batch (Alpha and Additive; docs PARTICLES_3D_DESIGN.md §3.0).
             if (particles)
             {
@@ -150,6 +188,23 @@ namespace GameEditor.Framework.Renderer.Server.Sprites2D
                 LastDrawCalls += WorldParticles.LastDrawCalls;
             }
             Array.Clear(_tileLayers, 0, layers);     // the maps are not held on to between frames
+        }
+
+        private static int DrawSkeleton(in (Anim2D.SkeletonInstance Instance, Matrix4x4 Model) sk, in Matrix4x4 viewProj, bool offscreen)
+        {
+            ref var r = ref (offscreen ? ref _skelOffscreen : ref _skelSwapchain);
+            if (r == null)
+            {
+                var format = offscreen
+                    ? new Anim2D.Render.PassFormat { Color = Sokol.SG.sg_pixel_format.SG_PIXELFORMAT_RGBA8, Depth = Sokol.SG.sg_pixel_format.SG_PIXELFORMAT_DEPTH, Samples = 1 }
+                    : Anim2D.Render.PassFormat.Swapchain();
+                // Depth-tested like the sprites (the meshes in front hide it), depth not written.
+                r = new Anim2D.Render.SkeletonRenderer(format) { DepthTest = true };
+            }
+            r.Begin(sk.Model * viewProj);
+            r.Draw(sk.Instance);
+            r.End();
+            return r.LastDrawCalls;
         }
 
         private static void Room(int count)

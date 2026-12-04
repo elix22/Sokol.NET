@@ -314,6 +314,14 @@
     </Compile>
   </ItemGroup>
 
+  <!-- Anim2D, the 2D skeletal animation runtime (src/Anim2D). It does not depend on the Framework; the Framework
+       compiles it in as source so the editor and Framework games use the one copy. -->
+  <ItemGroup>
+    <Compile Include="../Anim2D/**/*.cs" Exclude="../Anim2D/obj/**;../Anim2D/bin/**">
+      <Link>Anim2D/%(RecursiveDir)%(Filename)%(Extension)</Link>
+    </Compile>
+  </ItemGroup>
+
   <!-- MiniAudio's binding: the mixer a game's sound plays through (Sound/Audio.cs). Its library is a file of
        its own, brought to every game by build/Game.targets. -->
   <ItemGroup>

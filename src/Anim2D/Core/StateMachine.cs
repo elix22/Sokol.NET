@@ -1,0 +1,501 @@
+using System;
+using System.Collections.Generic;
+
+namespace Anim2D
+{
+    // ── Data ─────────────────────────────────────────────────────────────────────────────────────────
+
+    public enum ValueKind : byte { Number, Boolean, Trigger }
+
+    /// <summary>A data value the game sets and the state machine reads (the one mechanism for input: no separate "inputs").</summary>
+    public sealed class ValueDef
+    {
+        public readonly string Name;
+        public ValueKind Kind;
+        public float Number;
+        public bool Boolean;
+        public ValueDef(string name, ValueKind kind) { Name = name; Kind = kind; }
+    }
+
+    public enum StateKind : byte { Entry, Exit, Any, Animation, Blend1D, Blend2D, BlendDirect }
+
+    /// <summary>One animation of a blend state: where it sits (1D: X; 2D: X, Y), or, for a direct blend, the value that is its weight.</summary>
+    public sealed class BlendPoint
+    {
+        public AnimationData Animation = null!;
+        public float X, Y;
+        public string? Weight;
+    }
+
+    public enum ConditionOp : byte { Equal, NotEqual, Less, LessOrEqual, Greater, GreaterOrEqual, IsTrue, IsFalse, Triggered }
+
+    public struct ConditionData
+    {
+        public string Value;
+        public ConditionOp Op;
+        public float Number;
+    }
+
+    public enum ActionKind : byte { SetNumber, SetBoolean, FireTrigger, Event, MoveBoneToPointer }
+
+    /// <summary>Done on entering or leaving a state, or on a transition: set a value, fire a trigger, or report an event.</summary>
+    public struct ActionData
+    {
+        public ActionKind Kind;
+        public string Name;
+        public float Number;
+        public bool Boolean;
+    }
+
+    public sealed class TransitionData
+    {
+        /// <summary>Index of the state it goes to, in its layer.</summary>
+        public int To;
+        public float Duration;
+        public MixEase Easing;
+        /// <summary>When at least 0: the source state must have played this long first (seconds, or a fraction of its animation).</summary>
+        public float ExitTime = -1;
+        public bool ExitTimeIsFraction;
+        /// <summary>The state left stops moving while the transition fades it out.</summary>
+        public bool PauseSource;
+        /// <summary>Another transition may start while this one is still fading.</summary>
+        public bool Interruptible = true;
+        public bool Enabled = true;
+        /// <summary>When several transitions are ready at once and any has a weight other than 1, one is chosen at random by weight.</summary>
+        public float Weight = 1;
+        public readonly List<ConditionData> Conditions = new();
+        public readonly List<ActionData> Actions = new();
+    }
+
+    public sealed class StateData
+    {
+        public readonly string Name;
+        public StateKind Kind;
+        public AnimationData? Animation;
+        public float Speed = 1;
+        public bool Loop = true;
+        /// <summary>Blend states: the values that place the blend (1D: X; 2D: X and Y).</summary>
+        public string? XValue, YValue;
+        public readonly List<BlendPoint> Points = new();
+        public readonly List<TransitionData> Transitions = new();
+        public readonly List<ActionData> OnEnter = new(), OnExit = new();
+        public StateData(string name, StateKind kind) { Name = name; Kind = kind; }
+    }
+
+    /// <summary>A layer runs beside the others; later layers override earlier ones on what they both key.</summary>
+    public sealed class LayerData
+    {
+        public readonly string Name;
+        public readonly List<StateData> States = new();
+        public LayerData(string name) { Name = name; }
+        public int Find(string state) => States.FindIndex(s => s.Name == state);
+        public int Entry => States.FindIndex(s => s.Kind == StateKind.Entry);
+        public int Any => States.FindIndex(s => s.Kind == StateKind.Any);
+    }
+
+    /// <summary>Two values scrub two animations (a stick, a gaze): each animation is shown at the time its value places it.</summary>
+    public sealed class JoystickData
+    {
+        public string XValue = "", YValue = "";
+        public AnimationData? XAnimation, YAnimation;
+        public float Min = -1, Max = 1;
+    }
+
+    public enum ListenerKind : byte { Enter, Exit, Move, Down, Up, Click, DragStart, Drag, DragEnd }
+
+    /// <summary>
+    /// Runs actions when a pointer does something on a hit shape (named by its slot). A listener that blocks makes the
+    /// game's pointer call answer "blocked", so what lies behind the character is not touched too.
+    /// </summary>
+    public sealed class ListenerData
+    {
+        public string Target = "";
+        public ListenerKind Kind;
+        public bool Blocks = true;
+        public readonly List<ActionData> Actions = new();
+    }
+
+    public sealed class StateMachineData
+    {
+        public readonly string Name;
+        public readonly List<ValueDef> Values = new();
+        public readonly List<LayerData> Layers = new();
+        public readonly List<JoystickData> Joysticks = new();
+        public readonly List<ListenerData> Listeners = new();
+        public StateMachineData(string name) { Name = name; }
+        public ValueDef? FindValue(string name) => Values.Find(v => v.Name == name);
+    }
+
+    // ── Instance ─────────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Drives a character's tracks from its data values. Each update: transitions are chosen from the values, the tracks
+    /// follow, the character is animated and posed. The game sets values, reads <see cref="Events"/> after the update, and
+    /// may stop updating while <see cref="Settled"/> (nothing left to animate).
+    /// </summary>
+    public sealed class StateMachineInstance
+    {
+        /// <summary>Tracks each layer may use: one per animation of its largest blend state.</summary>
+        public const int TracksPerLayer = 8;
+
+        public readonly StateMachineData Data;
+        public readonly SkeletonInstance Skeleton;
+        /// <summary>Events of the last update, in order: fired by actions and by the animations' event keys.</summary>
+        public readonly List<string> Events = new();
+        /// <summary>True when the last update had nothing left to animate.</summary>
+        public bool Settled { get; private set; }
+        /// <summary>A data model applied each update after the animations, before the world transforms.</summary>
+        public DataInstance? Bound;
+
+        sealed class Value { public ValueKind Kind; public float Number; public bool Boolean, Triggered; }
+        readonly Dictionary<string, Value> _values = new(StringComparer.Ordinal);
+
+        sealed class LayerState
+        {
+            public int Current = -1, Previous = -1;
+            public float StateTime, TransitionLeft;
+            public TransitionData? Transition;
+        }
+        readonly LayerState[] _layers;
+        readonly Random _random;
+        bool _started;
+
+        public StateMachineInstance(SkeletonInstance skeleton, StateMachineData data, int seed = 1)
+        {
+            Skeleton = skeleton; Data = data;
+            _random = new Random(seed);
+            foreach (var v in data.Values) _values[v.Name] = new Value { Kind = v.Kind, Number = v.Number, Boolean = v.Boolean };
+            _layers = new LayerState[data.Layers.Count];
+            for (int i = 0; i < _layers.Length; i++) _layers[i] = new LayerState();
+            skeleton.Tracks.EventFired += (_, e) => Events.Add(e.Data.Name);
+        }
+
+        // ── Values ──
+
+        public float GetNumber(string name) => _values.TryGetValue(name, out var v) ? v.Number : 0;
+        public bool GetBoolean(string name) => _values.TryGetValue(name, out var v) && v.Boolean;
+        public void SetNumber(string name, float x) { if (_values.TryGetValue(name, out var v)) v.Number = x; }
+        public void SetBoolean(string name, bool b) { if (_values.TryGetValue(name, out var v)) v.Boolean = b; }
+        /// <summary>Fires a trigger: true for the next update's transitions, then cleared.</summary>
+        public void Fire(string name) { if (_values.TryGetValue(name, out var v)) v.Triggered = true; }
+
+        /// <summary>The state a layer is in (its name), or null before the first update.</summary>
+        public string? CurrentState(int layer) =>
+            _layers[layer].Current < 0 ? null : Data.Layers[layer].States[_layers[layer].Current].Name;
+
+        // ── Update ──
+
+        public void Update(float delta)
+        {
+            Events.Clear();
+            // Events fired by pointers since the last update are reported with this one.
+            Events.AddRange(_pointerEvents);
+            _pointerEvents.Clear();
+            for (int l = 0; l < _layers.Length; l++)
+            {
+                var ls = _layers[l];
+                var layer = Data.Layers[l];
+                if (!_started) { ls.Current = layer.Entry; ls.StateTime = 0; }
+                // Instant transitions may chain; a few at most in one update.
+                for (int hop = 0; hop < 8; hop++)
+                {
+                    var t = Choose(layer, ls);
+                    if (t == null) break;
+                    Go(l, layer, ls, t);
+                    if (t.Duration > 0) break;
+                }
+            }
+            _started = true;
+            foreach (var v in _values.Values) v.Triggered = false;
+
+            // Blend weights come from the values alone: set before the tracks are applied.
+            for (int l = 0; l < _layers.Length; l++) SetBlendWeights(l, Data.Layers[l].States[_layers[l].Current]);
+            Skeleton.Animate(delta);
+            foreach (var j in Data.Joysticks) ApplyJoystick(j);
+            Bound?.Apply(delta);
+            Skeleton.UpdateWorldTransform();
+            for (int l = 0; l < _layers.Length; l++)
+            {
+                var ls = _layers[l];
+                ls.StateTime += delta;
+                if (ls.TransitionLeft > 0) { ls.TransitionLeft -= delta; if (ls.TransitionLeft <= 0) ls.Transition = null; }
+            }
+            Settled = ComputeSettled();
+        }
+
+        TransitionData? Choose(LayerData layer, LayerState ls)
+        {
+            if (ls.Current < 0) return null;
+            if (ls.Transition is { Interruptible: false } && ls.TransitionLeft > 0) return null;
+            List<TransitionData>? ready = null;
+            bool weighted = false;
+            void Consider(StateData from, bool fromAny)
+            {
+                foreach (var t in from.Transitions)
+                {
+                    if (!t.Enabled || (fromAny && t.To == ls.Current)) continue;
+                    if (!ExitTimeReached(from, t, ls, fromAny) || !ConditionsHold(t)) continue;
+                    (ready ??= new()).Add(t);
+                    if (t.Weight != 1) weighted = true;
+                }
+            }
+            Consider(layer.States[ls.Current], false);
+            if (layer.Any is int any && any >= 0 && any != ls.Current) Consider(layer.States[any], true);
+            if (ready == null) return null;
+            if (!weighted || ready.Count == 1) return ready[0];
+            float total = 0;
+            foreach (var t in ready) total += MathF.Max(0, t.Weight);
+            float pick = (float)_random.NextDouble() * total;
+            foreach (var t in ready) { pick -= MathF.Max(0, t.Weight); if (pick <= 0) return t; }
+            return ready[^1];
+        }
+
+        bool ExitTimeReached(StateData from, TransitionData t, LayerState ls, bool fromAny)
+        {
+            if (t.ExitTime < 0 || fromAny) return true;
+            float need = t.ExitTime;
+            if (t.ExitTimeIsFraction) need *= MathF.Max(from.Animation?.Duration ?? 0, 0) / MathF.Max(from.Speed, 1e-4f);
+            return ls.StateTime + 1e-5f >= need;
+        }
+
+        bool ConditionsHold(TransitionData t)
+        {
+            foreach (var c in t.Conditions)
+            {
+                if (!_values.TryGetValue(c.Value, out var v)) return false;
+                bool ok = c.Op switch
+                {
+                    ConditionOp.Equal => v.Kind == ValueKind.Boolean ? v.Boolean == (c.Number != 0) : MathF.Abs(v.Number - c.Number) < 1e-5f,
+                    ConditionOp.NotEqual => v.Kind == ValueKind.Boolean ? v.Boolean != (c.Number != 0) : MathF.Abs(v.Number - c.Number) >= 1e-5f,
+                    ConditionOp.Less => v.Number < c.Number,
+                    ConditionOp.LessOrEqual => v.Number <= c.Number,
+                    ConditionOp.Greater => v.Number > c.Number,
+                    ConditionOp.GreaterOrEqual => v.Number >= c.Number,
+                    ConditionOp.IsTrue => v.Boolean,
+                    ConditionOp.IsFalse => !v.Boolean,
+                    ConditionOp.Triggered => v.Triggered,
+                    _ => false,
+                };
+                if (!ok) return false;
+            }
+            return true;
+        }
+
+        void Go(int l, LayerData layer, LayerState ls, TransitionData t)
+        {
+            var from = layer.States[ls.Current];
+            var to = layer.States[t.To];
+            // A trigger is used up by the transition it starts (it cannot start a second one in the same update).
+            foreach (var c in t.Conditions) if (c.Op == ConditionOp.Triggered && _values.TryGetValue(c.Value, out var tv)) tv.Triggered = false;
+            Run(from.OnExit);
+            Run(t.Actions);
+            ls.Previous = ls.Current;
+            ls.Current = t.To;
+            ls.StateTime = 0;
+            ls.Transition = t;
+            ls.TransitionLeft = t.Duration;
+            var tracks = Skeleton.Tracks;
+            int baseTrack = l * TracksPerLayer;
+            if (t.PauseSource)
+                for (int i = 0; i < TracksPerLayer; i++) if (tracks.GetCurrent(baseTrack + i) is { } e) e.TimeScale = 0;
+            int used = 0;
+            switch (to.Kind)
+            {
+                case StateKind.Animation when to.Animation != null:
+                {
+                    var e = tracks.Play(baseTrack, to.Animation, to.Loop);
+                    e.MixDuration = t.Duration; e.MixEase = t.Easing; e.TimeScale = to.Speed;
+                    used = 1;
+                    break;
+                }
+                case StateKind.Blend1D or StateKind.Blend2D or StateKind.BlendDirect:
+                    for (int i = 0; i < to.Points.Count && i < TracksPerLayer; i++)
+                    {
+                        var e = tracks.Play(baseTrack + i, to.Points[i].Animation, true);
+                        e.MixDuration = t.Duration; e.MixEase = t.Easing; e.TimeScale = to.Speed;
+                        used++;
+                    }
+                    break;
+            }
+            for (int i = used; i < TracksPerLayer; i++)
+                if (tracks.GetCurrent(baseTrack + i) is { } e && e.Animation != TrackPlayer.Empty) tracks.PlayEmpty(baseTrack + i, t.Duration);
+            Run(to.OnEnter);
+        }
+
+        void Run(List<ActionData> actions)
+        {
+            foreach (var a in actions)
+                switch (a.Kind)
+                {
+                    case ActionKind.SetNumber: SetNumber(a.Name, a.Number); break;
+                    case ActionKind.SetBoolean: SetBoolean(a.Name, a.Boolean); break;
+                    case ActionKind.FireTrigger: Fire(a.Name); break;
+                    case ActionKind.Event: (_inPointer ? _pointerEvents : Events).Add(a.Name); break;
+                    case ActionKind.MoveBoneToPointer: MoveBone(a.Name); break;
+                }
+        }
+
+        // ── Pointers ──
+
+        public enum PointerPhase : byte { Move, Down, Up, Cancel }
+        public enum PointerResult : byte { Miss, Hit, Blocked }
+
+        sealed class Finger { public string? Hover, Pressed; public bool Dragging; public float DownX, DownY; }
+        readonly Dictionary<int, Finger> _fingers = new();
+        readonly List<string> _pointerEvents = new();
+        bool _inPointer;
+        readonly SkeletonHits _hits = new();
+        float _px, _py;
+        /// <summary>How far (world units) a pressed pointer moves before it counts as a drag, not a click.</summary>
+        public float DragThreshold = 6f;
+
+        /// <summary>
+        /// A pointer (world units, as the character is drawn; one id per finger). Runs the listeners it sets off and
+        /// says whether it touched one (and whether that one blocks).
+        /// </summary>
+        public PointerResult Pointer(int finger, float x, float y, PointerPhase phase)
+        {
+            if (Data.Listeners.Count == 0) return PointerResult.Miss;
+            if (!_fingers.TryGetValue(finger, out var f)) _fingers[finger] = f = new Finger();
+            _px = x; _py = y;
+            _hits.Update(Skeleton);
+            string? at = phase == PointerPhase.Cancel ? null : _hits.HitTest(x, y)?.slot.Data.Name;
+            void Fire(string? target, ListenerKind kind)
+            {
+                if (target == null) return;
+                _inPointer = true;
+                foreach (var l in Data.Listeners)
+                    if (l.Kind == kind && l.Target == target) Run(l.Actions);
+                _inPointer = false;
+            }
+            if (at != f.Hover) { Fire(f.Hover, ListenerKind.Exit); Fire(at, ListenerKind.Enter); f.Hover = at; }
+            switch (phase)
+            {
+                case PointerPhase.Down:
+                    f.Pressed = at; f.Dragging = false; f.DownX = x; f.DownY = y;
+                    Fire(at, ListenerKind.Down);
+                    break;
+                case PointerPhase.Move:
+                    if (f.Pressed != null)
+                    {
+                        float dx = x - f.DownX, dy = y - f.DownY;
+                        if (!f.Dragging && dx * dx + dy * dy > DragThreshold * DragThreshold) { f.Dragging = true; Fire(f.Pressed, ListenerKind.DragStart); }
+                        if (f.Dragging) Fire(f.Pressed, ListenerKind.Drag);
+                    }
+                    Fire(at, ListenerKind.Move);
+                    break;
+                case PointerPhase.Up:
+                    Fire(at, ListenerKind.Up);
+                    if (f.Dragging) Fire(f.Pressed, ListenerKind.DragEnd);
+                    else if (f.Pressed != null && f.Pressed == at) Fire(at, ListenerKind.Click);
+                    f.Pressed = null; f.Dragging = false;
+                    break;
+                case PointerPhase.Cancel:
+                    if (f.Dragging) Fire(f.Pressed, ListenerKind.DragEnd);
+                    _fingers.Remove(finger);
+                    break;
+            }
+            // The answer is about what is under the pointer now: blocked when a listener of that shape blocks, else a hit
+            // when there is a shape at all (leaving another shape does not block this one).
+            if (at == null) return PointerResult.Miss;
+            foreach (var l in Data.Listeners) if (l.Target == at && l.Blocks) return PointerResult.Blocked;
+            return PointerResult.Hit;
+        }
+
+        /// <summary>The bone's animated pose moved to the last pointer (an aim or drag target, usually not keyed).</summary>
+        void MoveBone(string name)
+        {
+            var b = Skeleton.FindBone(name);
+            if (b == null) return;
+            var local = b.Parent != null ? b.Parent.WorldToLocal(new System.Numerics.Vector2(_px, _py))
+                : new System.Numerics.Vector2((_px - Skeleton.X) / (Skeleton.ScaleX == 0 ? 1 : Skeleton.ScaleX), (_py - Skeleton.Y) / (Skeleton.ScaleY == 0 ? 1 : Skeleton.ScaleY));
+            b.Pose.X = local.X; b.Pose.Y = local.Y;
+        }
+
+        // Each blend track's alpha: animations applied one after the other with alpha w_i / (w_0 + … + w_i) give the
+        // weighted average; a direct blend applies each with its own weight.
+        readonly float[] _w = new float[TracksPerLayer];
+
+        void SetBlendWeights(int l, StateData s)
+        {
+            if (s.Kind is not (StateKind.Blend1D or StateKind.Blend2D or StateKind.BlendDirect)) return;
+            int n = Math.Min(s.Points.Count, TracksPerLayer);
+            if (n == 0) return;
+            Array.Clear(_w);
+            if (s.Kind == StateKind.Blend1D)
+            {
+                float x = GetNumber(s.XValue ?? "");
+                // Two neighbours along X share the weight; beyond the ends, the end point has it all.
+                int lo = -1, hi = -1;
+                for (int i = 0; i < n; i++)
+                {
+                    float px = s.Points[i].X;
+                    if (px <= x && (lo < 0 || px > s.Points[lo].X)) lo = i;
+                    if (px >= x && (hi < 0 || px < s.Points[hi].X)) hi = i;
+                }
+                if (lo < 0) _w[hi] = 1;
+                else if (hi < 0) _w[lo] = 1;
+                else if (lo == hi || s.Points[hi].X - s.Points[lo].X < 1e-6f) _w[lo] = 1;
+                else { float f = (x - s.Points[lo].X) / (s.Points[hi].X - s.Points[lo].X); _w[lo] = 1 - f; _w[hi] = f; }
+            }
+            else if (s.Kind == StateKind.Blend2D)
+            {
+                float x = GetNumber(s.XValue ?? ""), y = GetNumber(s.YValue ?? "");
+                float sum = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    float dx = s.Points[i].X - x, dy = s.Points[i].Y - y, d2 = dx * dx + dy * dy;
+                    if (d2 < 1e-8f) { Array.Clear(_w); _w[i] = 1; sum = 1; break; }
+                    _w[i] = 1f / d2; sum += _w[i];
+                }
+                for (int i = 0; i < n; i++) _w[i] /= sum;
+            }
+            var tracks = Skeleton.Tracks;
+            int baseTrack = l * TracksPerLayer;
+            if (s.Kind == StateKind.BlendDirect)
+            {
+                for (int i = 0; i < n; i++)
+                    if (tracks.GetCurrent(baseTrack + i) is { } e) e.Alpha = Math.Clamp(GetNumber(s.Points[i].Weight ?? ""), 0, 1);
+                return;
+            }
+            float acc = 0;
+            for (int i = 0; i < n; i++)
+            {
+                acc += _w[i];
+                if (tracks.GetCurrent(baseTrack + i) is { } e) e.Alpha = i == 0 ? 1 : acc > 1e-6f ? _w[i] / acc : 0;
+            }
+        }
+
+        void ApplyJoystick(JoystickData j)
+        {
+            void Show(AnimationData? a, string value)
+            {
+                if (a == null || a.Duration <= 0) return;
+                float f = (Math.Clamp(GetNumber(value), j.Min, j.Max) - j.Min) / MathF.Max(j.Max - j.Min, 1e-6f);
+                foreach (var t in a.Timelines) if (t is not EventTimeline) t.Apply(Skeleton, f * a.Duration, 1f, MixMode.Replace);
+            }
+            Show(j.XAnimation, j.XValue);
+            Show(j.YAnimation, j.YValue);
+        }
+
+        bool ComputeSettled()
+        {
+            for (int l = 0; l < _layers.Length; l++)
+            {
+                var ls = _layers[l];
+                if (ls.TransitionLeft > 0) return false;
+                var s = Data.Layers[l].States[ls.Current];
+                switch (s.Kind)
+                {
+                    case StateKind.Animation:
+                        if (s.Animation != null && (s.Loop || ls.StateTime * s.Speed < s.Animation.Duration)) return false;
+                        break;
+                    case StateKind.Blend1D or StateKind.Blend2D or StateKind.BlendDirect:
+                        return false;
+                }
+            }
+            foreach (var v in _values.Values) if (v.Triggered) return false;
+            return Data.Joysticks.Count == 0;
+        }
+    }
+}

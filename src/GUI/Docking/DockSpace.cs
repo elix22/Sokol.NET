@@ -147,6 +147,8 @@ public sealed class DockSpace : Widget
     public IReadOnlyList<DrawnMenuItem> DrawnTabs => _drawnTabs;
     private readonly List<DrawnMenuItem> _drawnTabs = [];
 
+    readonly List<Rect> _holes = new();
+
     public override void Draw(Renderer renderer)
     {
         if (!Visible) return;
@@ -154,8 +156,17 @@ public sealed class DockSpace : Widget
         ArrangeTree();
         var theme = ThemeManager.Current;
 
-        // Background.
-        renderer.FillRect(new Rect(0, 0, Bounds.Width, Bounds.Height), theme.Surface);
+        // Background, with holes where a see-through GpuView shows a picture the app drew beneath the GUI.
+        _holes.Clear();
+        foreach (var leaf in Root.EnumerateLeaves())
+        {
+            var active = leaf.ActivePanelIndex >= 0 && leaf.ActivePanelIndex < leaf.Panels.Count ? leaf.Panels[leaf.ActivePanelIndex] : null;
+            if (active?.Content != null && !active.IsFloating) GpuView.CollectHoles(active.Content, _holes);
+        }
+        var origin = GpuView.Origin(renderer);
+        for (int i = 0; i < _holes.Count; i++)
+            _holes[i] = new Rect(_holes[i].X - origin.X, _holes[i].Y - origin.Y, _holes[i].Width, _holes[i].Height);
+        GpuView.FillAround(renderer, new Rect(0, 0, Bounds.Width, Bounds.Height), theme.Surface, _holes);
 
         foreach (var leaf in Root.EnumerateLeaves())
         {
@@ -217,7 +228,7 @@ public sealed class DockSpace : Widget
 
         // Panel body.
         var body = new Rect(b.X, b.Y + TabBarHeight, b.Width, MathF.Max(0, b.Height - TabBarHeight));
-        renderer.FillRect(body, theme.Background);
+        GpuView.FillAround(renderer, body, theme.Background, _holes);
         renderer.StrokeRect(b, 1f, theme.Border);
 
         // Tabs.

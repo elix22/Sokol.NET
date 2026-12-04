@@ -1,0 +1,100 @@
+{
+  "format": "anim2d-pages",
+  "version": 1,
+  "minReader": 1,
+  "pages": [
+    {
+      "image": "hero.png",
+      "width": 1024,
+      "height": 512,
+      "premultiplied": false,
+      "filter": "linear",
+      "regions": [
+        {
+          "name": "antenna",
+          "x": 753,
+          "y": 217,
+          "w": 88,
+          "h": 24
+        },
+        {
+          "name": "arm-lower",
+          "x": 513,
+          "y": 217,
+          "w": 112,
+          "h": 48
+        },
+        {
+          "name": "arm-upper",
+          "x": 631,
+          "y": 217,
+          "w": 116,
+          "h": 44
+        },
+        {
+          "name": "body-blue",
+          "x": 3,
+          "y": 3,
+          "w": 168,
+          "h": 208
+        },
+        {
+          "name": "body-orange",
+          "x": 177,
+          "y": 3,
+          "w": 168,
+          "h": 208
+        },
+        {
+          "name": "glow",
+          "x": 763,
+          "y": 3,
+          "w": 112,
+          "h": 112
+        },
+        {
+          "name": "head-blue",
+          "x": 351,
+          "y": 3,
+          "w": 200,
+          "h": 184
+        },
+        {
+          "name": "head-orange",
+          "x": 557,
+          "y": 3,
+          "w": 200,
+          "h": 184
+        },
+        {
+          "name": "leg-lower",
+          "x": 269,
+          "y": 217,
+          "w": 116,
+          "h": 56
+        },
+        {
+          "name": "leg-upper",
+          "x": 391,
+          "y": 217,
+          "w": 116,
+          "h": 52
+        },
+        {
+          "name": "shadow",
+          "x": 3,
+          "y": 217,
+          "w": 260,
+          "h": 60
+        },
+        {
+          "name": "sparkle",
+          "x": 881,
+          "y": 3,
+          "w": 80,
+          "h": 80
+        }
+      ]
+    }
+  ]
+}

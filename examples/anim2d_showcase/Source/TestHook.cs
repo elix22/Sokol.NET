@@ -1,0 +1,208 @@
+using System;
+using System.IO;
+using Sokol;
+using static Sokol.SApp;
+
+// Test hook for scripted checks. Switches:
+//   ANIM2D_SCENE=<n>        open scene n at start
+//   ANIM2D_CLICKS=<f:label,...>  press the scene's control <label> at frame f
+//   ANIM2D_STEP=<seconds>   fixed time step, so pictures are the same on every run
+//   ANIM2D_SHOT=<file>      write the app's own picture after ANIM2D_FRAMES frames (default 30); on desktop then quit
+//   ANIM2D_SOAK=<seconds>   leak soak: every scene in turn, a random control pressed twice a second, the pointer moved;
+//                           "[soak]" log lines every 10 s with managed and process memory; on desktop then quit
+// Where the switches come from:
+//   desktop  environment variables
+//   web      the page address: ?ANIM2D_SCENE=1&ANIM2D_CLICKS=...
+//   Android  system properties: adb shell setprop debug.anim2d.scene 1  (debug.anim2d.clicks, .step, .shot, .frames);
+//            pictures go to the app's external files folder (adb pull /sdcard/Android/data/<package>/files/<file>)
+//   iOS      a file Documents/anim2d_test.txt with KEY=VALUE lines; pictures go to Documents
+static partial class TestHook
+{
+    static int _frame;
+    static bool _sceneOpened, _shotLogged;
+    static readonly string? Scene = Env("ANIM2D_SCENE");
+    static readonly string? Shot = ShotPath(Env("ANIM2D_SHOT"));
+    static readonly int Frames = int.TryParse(Env("ANIM2D_FRAMES"), out var f) ? f : 30;
+    static readonly string? Clicks = Env("ANIM2D_CLICKS");
+    // ANIM2D_TAPS=<f:fx:fy,...>  a tap at frame f at that point of the scene area (0..1 fractions, origin bottom-left)
+    static readonly string? Taps = Env("ANIM2D_TAPS");
+    static readonly float Soak = float.TryParse(Env("ANIM2D_SOAK"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sk) ? sk : 0f;
+    static readonly Random SoakRandom = new(1234);
+    static double _soakStart = -1, _soakNextLog, _soakNextScene, _soakNextPress;
+    static int _soakScene;
+    static bool _soakDone;
+
+    public static readonly float? FixedStep = float.TryParse(Env("ANIM2D_STEP"), System.Globalization.NumberStyles.Float,
+        System.Globalization.CultureInfo.InvariantCulture, out var st) ? st : null;
+
+    static string? ShotPath(string? s)
+    {
+        if (string.IsNullOrEmpty(s) || Path.IsPathRooted(s)) return s;
+        var folder = PhoneFolder();
+        return folder == null ? s : Path.Combine(folder, s);
+    }
+
+    static string? PhoneFolder()
+    {
+#if __ANDROID__
+        return AndroidExternalFiles();
+#elif __IOS__
+        return Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+#else
+        return null;
+#endif
+    }
+
+    static string? Env(string name)
+    {
+        try
+        {
+#if WEB
+            var q = WebQuery.Search() ?? "";
+            foreach (var part in q.TrimStart('?').Split('&'))
+            {
+                var kv = part.Split('=', 2);
+                if (kv.Length == 2 && kv[0] == name) return Uri.UnescapeDataString(kv[1]);
+            }
+            return null;
+#elif __ANDROID__
+            var v = AndroidProperty("debug." + name.ToLowerInvariant().Replace('_', '.'));
+            return string.IsNullOrEmpty(v) ? null : v;
+#elif __IOS__
+            var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "anim2d_test.txt");
+            if (!File.Exists(file)) return null;
+            foreach (var line in File.ReadAllLines(file))
+            {
+                var kv = line.Split('=', 2);
+                if (kv.Length == 2 && kv[0].Trim() == name) return kv[1].Trim();
+            }
+            return null;
+#else
+            return Environment.GetEnvironmentVariable(name);
+#endif
+        }
+        catch (Exception) { return null; }
+    }
+
+    public static void BeforeFrame()
+    {
+        _frame++;
+        if (!_sceneOpened && Scene != null && int.TryParse(Scene, out var n))
+        {
+            _sceneOpened = true;
+            Anim2dShowcaseApp.ShowSceneByNumber(n);
+        }
+        if (Clicks != null)
+            foreach (var c in Clicks.Split(','))
+            {
+                var parts = c.Split(':', 2);
+                if (parts.Length == 2 && int.TryParse(parts[0], out var at) && at == _frame) Anim2dShowcaseApp.PressControl(parts[1]);
+            }
+        if (Taps != null)
+            foreach (var c in Taps.Split(','))
+            {
+                var p = c.Split(':');
+                if (p.Length == 3 && int.TryParse(p[0], out var at) && at == _frame
+                    && float.TryParse(p[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fx)
+                    && float.TryParse(p[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fy))
+                    Anim2dShowcaseApp.TapAt(fx, fy);
+            }
+        if (Shot != null && _frame == Frames)
+            ScreenCapture.Request(Shot);
+        if (Soak > 0) SoakStep();
+    }
+
+    /// <summary>
+    /// A soak line in the log, and in soak.txt in the app's files folder: release builds print no log, and a phone's
+    /// log is overwritten long before a soak ends.
+    /// </summary>
+    static void SoakLine(string line)
+    {
+        SLog.Warning(line, "anim2d");
+        try
+        {
+            if (PhoneFolder() is { } folder) File.AppendAllText(Path.Combine(folder, "soak.txt"), line + "\n");
+        }
+        catch (IOException) { }
+    }
+
+    static void SoakStep()
+    {
+        double now = Sokol.STM.stm_sec(Sokol.STM.stm_now());
+        if (_soakStart < 0) { _soakStart = now; _soakNextLog = now; _soakNextScene = now; _soakNextPress = now + 0.5; }
+        double t = now - _soakStart;
+        if (now >= _soakNextScene)
+        {
+            _soakScene = _soakScene % 7 + 1;
+            Anim2dShowcaseApp.ShowSceneByNumber(_soakScene);
+            _soakNextScene = now + 3;
+        }
+        if (now >= _soakNextPress)
+        {
+            var labels = Anim2dShowcaseApp.ControlLabels();
+            if (labels.Length > 0) Anim2dShowcaseApp.PressControl(labels[SoakRandom.Next(labels.Length)]);
+            Anim2dShowcaseApp.SoakPointer((float)SoakRandom.NextDouble(), (float)SoakRandom.NextDouble(), SoakRandom.Next(4) == 0);
+            _soakNextPress = now + 0.5;
+        }
+        if (now >= _soakNextLog)
+        {
+            long managed = GC.GetTotalMemory(false);
+            long rss = Environment.WorkingSet;
+            SoakLine($"[soak] t={t:0} s managed={managed / 1024} KB process={rss / 1024} KB gc0={GC.CollectionCount(0)}");
+            _soakNextLog = now + 10;
+        }
+        if (t >= Soak && !_soakDone)
+        {
+            _soakDone = true;   // phones do not quit: say it once
+            SoakLine($"[soak] done after {t:0} s");
+#if !__ANDROID__ && !__IOS__ && !WEB
+            sapp_request_quit();
+#endif
+        }
+    }
+
+    public static void AfterFrame()
+    {
+        if (Shot == null || _shotLogged || _frame <= Frames || ScreenCapture.Pending) return;
+        _shotLogged = true;
+        SLog.Warning(ScreenCapture.LastError == null ? "shot: " + ScreenCapture.LastPath : "shot failed: " + ScreenCapture.LastError, "anim2d");
+#if !__ANDROID__ && !__IOS__ && !WEB
+        sapp_request_quit();
+#endif
+    }
+
+#if __ANDROID__
+    static unsafe string? AndroidExternalFiles()
+    {
+        // ANativeActivity: callbacks, vm, env, clazz, internalDataPath, externalDataPath, ...
+        byte* activity = (byte*)sapp_android_get_native_activity();
+        if (activity == null) return null;
+        IntPtr external = *(IntPtr*)(activity + 5 * IntPtr.Size);
+        return external != IntPtr.Zero ? System.Runtime.InteropServices.Marshal.PtrToStringUTF8(external) : null;
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "__system_property_get")]
+    static extern unsafe int SystemPropertyGet(byte* name, byte* value);
+
+    static unsafe string? AndroidProperty(string name)
+    {
+        byte* value = stackalloc byte[92];   // PROP_VALUE_MAX
+        byte[] key = System.Text.Encoding.ASCII.GetBytes(name + "\0");
+        fixed (byte* k = key)
+        {
+            int n = SystemPropertyGet(k, value);
+            return n > 0 ? System.Text.Encoding.ASCII.GetString(value, n) : null;
+        }
+    }
+#endif
+}
+
+#if WEB
+static partial class WebQuery
+{
+    [System.Runtime.InteropServices.JavaScript.JSImport("globalThis.eval")]
+    private static partial string Eval(string code);
+
+    public static string? Search() => Eval("globalThis.location ? globalThis.location.search : ''");
+}
+#endif

@@ -22,6 +22,10 @@
              Exclude="$(MSBuildThisFileDirectory)../../Render2D/obj/**;$(MSBuildThisFileDirectory)../../Render2D/bin/**">
       <Link>Render2D/%(RecursiveDir)%(Filename)%(Extension)</Link>
     </Compile>
+    <Compile Include="$(MSBuildThisFileDirectory)../../Anim2D/**/*.cs"
+             Exclude="$(MSBuildThisFileDirectory)../../Anim2D/obj/**;$(MSBuildThisFileDirectory)../../Anim2D/bin/**">
+      <Link>Anim2D/%(RecursiveDir)%(Filename)%(Extension)</Link>
+    </Compile>
   </ItemGroup>
 
   <!-- Windows: the managed bindings (sokol.dll) and the native library of the same name side by side. -->

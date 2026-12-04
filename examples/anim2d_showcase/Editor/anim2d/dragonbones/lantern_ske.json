@@ -1,0 +1,317 @@
+{
+ "frameRate": 24,
+ "name": "lantern",
+ "version": "5.5",
+ "compatibleVersion": "5.5",
+ "armature": [
+  {
+   "type": "Armature",
+   "frameRate": 24,
+   "name": "lantern",
+   "bone": [
+    {
+     "name": "root"
+    },
+    {
+     "name": "post",
+     "parent": "root",
+     "length": 200,
+     "transform": {
+      "skX": -90,
+      "skY": -90
+     }
+    },
+    {
+     "name": "arm",
+     "parent": "post",
+     "length": 120,
+     "transform": {
+      "x": 200,
+      "skX": 90,
+      "skY": 90
+     }
+    },
+    {
+     "name": "chain",
+     "parent": "arm",
+     "length": 60,
+     "transform": {
+      "x": 120,
+      "skX": 90,
+      "skY": 90
+     }
+    },
+    {
+     "name": "lamp",
+     "parent": "chain",
+     "transform": {
+      "x": 60,
+      "skX": -90,
+      "skY": -90
+     }
+    }
+   ],
+   "slot": [
+    {
+     "name": "post",
+     "parent": "post"
+    },
+    {
+     "name": "banner",
+     "parent": "post"
+    },
+    {
+     "name": "arm",
+     "parent": "arm"
+    },
+    {
+     "name": "chain",
+     "parent": "chain"
+    },
+    {
+     "name": "lamp",
+     "parent": "lamp"
+    },
+    {
+     "name": "flame",
+     "parent": "lamp",
+     "blendMode": "add",
+     "color": {
+      "aM": 100
+     }
+    }
+   ],
+   "skin": [
+    {
+     "slot": [
+      {
+       "name": "post",
+       "display": [
+        {
+         "name": "post",
+         "transform": {
+          "x": 100,
+          "skX": 90,
+          "skY": 90
+         }
+        }
+       ]
+      },
+      {
+       "name": "banner",
+       "display": [
+        {
+         "type": "mesh",
+         "name": "banner",
+         "width": 50,
+         "height": 70,
+         "vertices": [
+          190,
+          10,
+          190,
+          60,
+          120,
+          60,
+          120,
+          10
+         ],
+         "uvs": [
+          0,
+          0,
+          1,
+          0,
+          1,
+          1,
+          0,
+          1
+         ],
+         "triangles": [
+          0,
+          1,
+          2,
+          0,
+          2,
+          3
+         ]
+        }
+       ]
+      },
+      {
+       "name": "arm",
+       "display": [
+        {
+         "name": "arm",
+         "transform": {
+          "x": 60
+         }
+        }
+       ]
+      },
+      {
+       "name": "chain",
+       "display": [
+        {
+         "name": "chain",
+         "transform": {
+          "x": 30,
+          "skX": -90,
+          "skY": -90
+         }
+        }
+       ]
+      },
+      {
+       "name": "lamp",
+       "display": [
+        {
+         "name": "lamp",
+         "transform": {
+          "y": 30
+         }
+        }
+       ]
+      },
+      {
+       "name": "flame",
+       "display": [
+        {
+         "name": "flame_a",
+         "transform": {
+          "y": 32
+         }
+        },
+        {
+         "name": "flame_b",
+         "transform": {
+          "y": 32
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "animation": [
+    {
+     "name": "swing",
+     "duration": 48,
+     "playTimes": 0,
+     "frame": [
+      {
+       "duration": 12
+      },
+      {
+       "duration": 36,
+       "events": [
+        {
+         "name": "creak"
+        }
+       ]
+      }
+     ],
+     "bone": [
+      {
+       "name": "chain",
+       "rotateFrame": [
+        {
+         "duration": 12,
+         "tweenEasing": 0,
+         "rotate": 0
+        },
+        {
+         "duration": 24,
+         "tweenEasing": 0,
+         "rotate": 20
+        },
+        {
+         "duration": 12,
+         "tweenEasing": 0,
+         "rotate": -20
+        },
+        {
+         "duration": 0,
+         "rotate": 0
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "name": "flicker",
+     "duration": 12,
+     "playTimes": 0,
+     "bone": [
+      {
+       "name": "lamp",
+       "scaleFrame": [
+        {
+         "duration": 6,
+         "tweenEasing": 0
+        },
+        {
+         "duration": 6,
+         "tweenEasing": 0,
+         "x": 1.05,
+         "y": 1.05
+        },
+        {
+         "duration": 0
+        }
+       ]
+      }
+     ],
+     "slot": [
+      {
+       "name": "flame",
+       "displayFrame": [
+        {
+         "duration": 3,
+         "value": 0
+        },
+        {
+         "duration": 3,
+         "value": 1
+        },
+        {
+         "duration": 3,
+         "value": 0
+        },
+        {
+         "duration": 3,
+         "value": 1
+        }
+       ],
+       "colorFrame": [
+        {
+         "duration": 6,
+         "tweenEasing": 0,
+         "value": {
+          "aM": 100
+         }
+        },
+        {
+         "duration": 6,
+         "tweenEasing": 0,
+         "value": {
+          "aM": 60
+         }
+        },
+        {
+         "duration": 0,
+         "value": {
+          "aM": 100
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "defaultActions": [
+    {
+     "gotoAndPlay": "swing"
+    }
+   ]
+  }
+ ]
+}
