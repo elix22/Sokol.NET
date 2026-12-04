@@ -288,6 +288,7 @@ public static unsafe class Anim2dShowcaseApp
         if (dt > 0.1f) dt = 0.1f;   // a long stall (first frame, debugger) is not replayed
 
         TestHook.BeforeFrame();
+        long b0 = GC.GetAllocatedBytesForCurrentThread();
         if (_live != null)
         {
             _live.Update(TestHook.FixedStep ?? dt);
@@ -295,11 +296,17 @@ public static unsafe class Anim2dShowcaseApp
             _statusAge += dt;
             if (_statusAge >= 0.25f) { _statusAge = 0; _liveStatus!.Text = _live.Status; }
         }
+        long b1 = GC.GetAllocatedBytesForCurrentThread();
+        TestHook.Phase(0, b1 - b0);
         _screen!.Update(winW, winH, dpi);
+        long b2 = GC.GetAllocatedBytesForCurrentThread();
+        TestHook.Phase(1, b2 - b1);
 
         // work that needs passes of its own (layers), before the frame's pass
         if (_live != null && _renderer != null)
             _live.Prepare(_renderer, System.Numerics.Matrix4x4.CreateOrthographicOffCenter(0, winW, 0, winH, -1, 1), 0, 0, winW, MathF.Max(0, winH - LiveTop), sapp_widthf(), sapp_heightf());
+        long b3 = GC.GetAllocatedBytesForCurrentThread();
+        TestHook.Phase(2, b3 - b2);
         ScreenCapture.BeginFrame(_passAction);
         if (_live != null && _renderer != null)
         {
@@ -312,8 +319,11 @@ public static unsafe class Anim2dShowcaseApp
             _live.Draw(_renderer, vp, 0, 0, winW, areaH);
             sg_apply_scissor_rectf(0, 0, winW * dpi, winH * dpi, true);
         }
+        long b4 = GC.GetAllocatedBytesForCurrentThread();
+        TestHook.Phase(3, b4 - b3);
         if (_vg != IntPtr.Zero)
             _screen.Draw(winW, winH, dpi);
+        TestHook.Phase(4, GC.GetAllocatedBytesForCurrentThread() - b4);
         TestHook.WorkDone();
         sg_end_pass();
         ScreenCapture.Commit();

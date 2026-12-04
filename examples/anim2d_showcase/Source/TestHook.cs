@@ -122,6 +122,13 @@ static partial class TestHook
         catch (Exception) { return null; }
     }
 
+    // the frame-time switch's split of the game thread's allocations by phase (scene update, GUI update, layer passes,
+    // scene draw, GUI draw): which part of a frame makes garbage
+    static readonly long[] _phaseBytes = new long[5];
+    static readonly string[] PhaseNames = { "update", "gui", "prepare", "draw", "guidraw" };
+    public static bool Measuring => FpsSeconds > 0 && !_fpsDone && _fpsStart >= 0 && FpsClock.Elapsed.TotalSeconds >= _fpsStart;
+    public static void Phase(int phase, long bytes) { if (Measuring) _phaseBytes[phase] += bytes; }
+
     public static void BeforeFrame()
     {
         _frame++;
@@ -178,8 +185,10 @@ static partial class TestHook
         long mainPerFrame = (GC.GetAllocatedBytesForCurrentThread() - _main0) / frames;
         long allocPerFrame = (GC.GetTotalAllocatedBytes(true) - _alloc0) / frames;
         int collections = GC.CollectionCount(0) - _gc0;
+        var split = new System.Text.StringBuilder();
+        for (int i = 0; i < _phaseBytes.Length; i++) split.Append(' ').Append(PhaseNames[i]).Append(' ').Append(_phaseBytes[i] / frames);
         string line = string.Create(System.Globalization.CultureInfo.InvariantCulture,
-            $"[fps] scene {Scene}: {_intervals.Count} frames, interval avg {ia:0.0} ms ({1000 / Math.Max(ia, 0.001):0} fps) p95 {ip:0.0} worst {iw:0.0}; cpu avg {ca:0.00} ms p95 {cp:0.00} worst {cw:0.00}; alloc {mainPerFrame} B/frame on the game thread, {allocPerFrame} in all, {collections} GCs");
+            $"[fps] scene {Scene}: {_intervals.Count} frames, interval avg {ia:0.0} ms ({1000 / Math.Max(ia, 0.001):0} fps) p95 {ip:0.0} worst {iw:0.0}; cpu avg {ca:0.00} ms p95 {cp:0.00} worst {cw:0.00}; alloc {mainPerFrame} B/frame on the game thread, {allocPerFrame} in all, {collections} GCs; split{split}");
         SLog.Warning(line, "anim2d");
         try { File.AppendAllText(Path.Combine(PhoneFolder() ?? ".", "fps.txt"), line + "\n"); } catch (IOException) { }
 #if !__ANDROID__ && !__IOS__ && !WEB
