@@ -453,7 +453,7 @@ namespace Anim2D
                 if (r.U8() != 0) s.DarkColor = r.Color();
                 s.AttachmentName = r.Str();
                 byte blend = r.U8();
-                if (blend > (byte)SlotBlend.Screen) throw new InvalidDataException("unknown blend mode");
+                if (blend > (byte)SlotBlend.Luminosity) throw new InvalidDataException("unknown blend mode");
                 s.Blend = (SlotBlend)blend;
                 d.Slots.Add(s);
             }

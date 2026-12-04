@@ -34,6 +34,12 @@ namespace Anim2D
         /// </summary>
         public StaticBlock? Block;
         public float A, B, C, D, X, Y;
+        /// <summary>
+        /// A slot drawn through a layer (<see cref="SlotBlend.Overlay"/> and the modes after it): its blend mode, and a key
+        /// shared by that slot's runs only (each such slot is its own layer). Normal: drawn straight.
+        /// </summary>
+        public SlotBlend Layer;
+        public int LayerKey;
     }
 
     /// <summary>
@@ -50,6 +56,31 @@ namespace Anim2D
 
         public int VertexCount { get; private set; }
         public int IndexCount { get; private set; }
+
+        // the layer the slot being added draws into (a blend mode drawn through a layer): its mode and a key of its own
+        SlotBlend _layerMode;
+        int _layerKey;
+        static int _layerKeys;
+
+        /// <summary>True when some run is drawn through a layer: the renderer needs its layer passes.</summary>
+        public bool HasLayers
+        {
+            get
+            {
+                var runs = RunSpan;
+                for (int i = 0; i < runs.Length; i++) if (runs[i].Layer != SlotBlend.Normal) return true;
+                return false;
+            }
+        }
+
+        /// <summary>Whether triangles of this page and blend join the last run.</summary>
+        bool JoinsLast(TexturePage? page, BlendState blend, int vertices)
+        {
+            int last = _runs.Count - 1;
+            if (last < 0) return false;
+            var r = _runs[last];
+            return r.Block == null && r.Page == page && r.Blend == blend && r.LayerKey == _layerKey && r.VertexCount + vertices <= MaxVerticesPerRun;
+        }
         public ReadOnlySpan<DrawVertex> Vertices => _vertices.AsSpan(0, VertexCount);
         public ReadOnlySpan<ushort> Indices => _indices.AsSpan(0, IndexCount);
         public IReadOnlyList<DrawRun> Runs => _runs;
@@ -155,9 +186,9 @@ namespace Anim2D
                 }
                 int runIndex = _runs.Count - 1;
                 if (runIndex < 0 || _runs[runIndex].Block != null || _runs[runIndex].Page != src.Page || _runs[runIndex].Blend != src.Blend
-                    || _runs[runIndex].VertexCount + src.VertexCount > MaxVerticesPerRun)
+                    || _runs[runIndex].LayerKey != src.LayerKey || _runs[runIndex].VertexCount + src.VertexCount > MaxVerticesPerRun)
                 {
-                    _runs.Add(new DrawRun { Page = src.Page, Blend = src.Blend, VertexStart = VertexCount, IndexStart = IndexCount });
+                    _runs.Add(new DrawRun { Page = src.Page, Blend = src.Blend, VertexStart = VertexCount, IndexStart = IndexCount, Layer = src.Layer, LayerKey = src.LayerKey });
                     runIndex++;
                 }
                 var run = _runs[runIndex];
@@ -222,6 +253,8 @@ namespace Anim2D
             {
                 var slot = s218[i218];
                 if (!slot.Bone.Active || !skeleton.ShownBySolo(slot)) continue;
+                if (slot.Data.Blend >= SlotBlend.Overlay) { _layerMode = slot.Data.Blend; _layerKey = System.Threading.Interlocked.Increment(ref _layerKeys); }
+                else { _layerMode = SlotBlend.Normal; _layerKey = 0; }
                 if (_seg.Count > 0 && slot.Attachment is not (null or ShapeAttachment)) FlushSegment(ref bx0, ref by0, ref bx1, ref by1);
                 if (slot.Attachment is ClipAttachment clip)
                 {
@@ -289,7 +322,7 @@ namespace Anim2D
                         var tint = skeleton.Color * slot.Color;
                         // untinted: gathered into a static block (culled as a whole when it is flushed); under a clip, the
                         // shape cut in its own bone space (kept while the clip keeps its place relative to the bone)
-                        if (StaticShapes && !shape.IsLive && tint.R == 1 && tint.G == 1 && tint.B == 1 && tint.A == 1 && slot.Data.Blend != SlotBlend.Additive
+                        if (StaticShapes && !shape.IsLive && tint.R == 1 && tint.G == 1 && tint.B == 1 && tint.A == 1 && slot.Data.Blend is not SlotBlend.Additive and <= SlotBlend.Screen
                             && (!clipping || _clipAtt is { Bones: null }))
                         {
                             var sm = shape.MeshFor(Density(slot.Bone));
@@ -405,6 +438,7 @@ namespace Anim2D
             }
             if (_seg.Count > 0) FlushSegment(ref bx0, ref by0, ref bx1, ref by1);
             _clipper.End();
+            _layerMode = SlotBlend.Normal; _layerKey = 0;
             skeleton.DrawnBounds = bx0 <= bx1 ? new System.Numerics.Vector4(bx0, by0, bx1, by1) : default;
         }
 
@@ -585,10 +619,9 @@ namespace Anim2D
         {
             var blend = slot.Data.Blend switch { SlotBlend.Multiply => BlendState.Multiply, SlotBlend.Screen => BlendState.Screen, _ => BlendState.Normal };
             int runIndex = _runs.Count - 1;
-            if (runIndex < 0 || _runs[runIndex].Block != null || _runs[runIndex].Page != GradientRamps.Page || _runs[runIndex].Blend != blend
-                || _runs[runIndex].VertexCount + d.VCount > MaxVerticesPerRun)
+            if (!JoinsLast(GradientRamps.Page, blend, d.VCount))
             {
-                _runs.Add(new DrawRun { Page = GradientRamps.Page, Blend = blend, VertexStart = VertexCount, IndexStart = IndexCount });
+                _runs.Add(new DrawRun { Page = GradientRamps.Page, Blend = blend, VertexStart = VertexCount, IndexStart = IndexCount, Layer = _layerMode, LayerKey = _layerKey });
                 runIndex++;
             }
             var run = _runs[runIndex];
@@ -722,10 +755,9 @@ namespace Anim2D
             if (vcount > MaxVerticesPerRun) throw new ArgumentException("too many vertices in one attachment");
 
             int runIndex = _runs.Count - 1;
-            if (runIndex < 0 || _runs[runIndex].Block != null || _runs[runIndex].Page != page || _runs[runIndex].Blend != blend
-                || _runs[runIndex].VertexCount + vcount > MaxVerticesPerRun)
+            if (!JoinsLast(page, blend, vcount))
             {
-                _runs.Add(new DrawRun { Page = page, Blend = blend, VertexStart = VertexCount, IndexStart = IndexCount });
+                _runs.Add(new DrawRun { Page = page, Blend = blend, VertexStart = VertexCount, IndexStart = IndexCount, Layer = _layerMode, LayerKey = _layerKey });
                 runIndex++;
             }
             var run = _runs[runIndex];

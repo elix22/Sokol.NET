@@ -60,3 +60,107 @@ void main()
 @end
 
 @program skel skel_vs skel_fs
+
+// ── Layer blending (the blend modes a fixed blend state cannot do) ──────────────────────────────────────────────────
+// A slot with such a mode is drawn alone into a layer; this pass combines the layer (source) with a copy of what was
+// drawn before it (backdrop), pixel for pixel, into a new canvas. Both are premultiplied. The formulas are the W3C
+// Compositing and Blending Level 1 ones: separable modes per channel, hue / saturation / colour / luminosity on the
+// whole colour. The result is the source over the backdrop with the blended colour where both cover.
+
+@vs comp_vs
+
+layout(binding=0) uniform comp_vs_params {
+    vec4 flip;      // x: 1 when the render target's first row is its top (Metal, D3D)
+    vec4 place;     // the quad's place: clip = canvas clip * place.xy + place.zw (a smaller target than the canvas)
+    vec4 rect;      // the textures read: uv = (canvas uv - rect.xy) * rect.zw (smaller ones covering part of the canvas)
+};
+
+in vec2 cpos;
+out vec2 c_uv;
+
+void main()
+{
+    gl_Position = vec4(cpos * place.xy + place.zw, 0.0, 1.0);
+    vec2 uv = cpos * 0.5 + 0.5;
+    if (flip.x > 0.5) uv.y = 1.0 - uv.y;
+    c_uv = (uv - rect.xy) * rect.zw;
+}
+
+@end
+
+@fs comp_fs
+
+layout(binding=1) uniform comp_fs_params {
+    vec4 mode;      // x: the blend mode (SlotBlend - 4: overlay 0 ... luminosity 12); y: 1 = just copy the source
+};
+
+layout(binding=0) uniform texture2D comp_src;
+layout(binding=1) uniform texture2D comp_dst;
+layout(binding=0) uniform sampler comp_smp;
+
+in vec2 c_uv;
+out vec4 frag_color;
+
+float lum(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
+
+vec3 clip_color(vec3 c)
+{
+    float l = lum(c);
+    float n = min(min(c.r, c.g), c.b);
+    float x = max(max(c.r, c.g), c.b);
+    if (n < 0.0) c = l + (c - l) * l / max(l - n, 1e-5);
+    if (x > 1.0) c = l + (c - l) * (1.0 - l) / max(x - l, 1e-5);
+    return c;
+}
+
+vec3 set_lum(vec3 c, float l) { return clip_color(c + (l - lum(c))); }
+
+float sat(vec3 c) { return max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b); }
+
+vec3 set_sat(vec3 c, float s)
+{
+    float mx = max(max(c.r, c.g), c.b);
+    float mn = min(min(c.r, c.g), c.b);
+    float range = mx - mn;
+    if (range <= 1e-5) return vec3(0.0);
+    return (c - mn) * s / range;
+}
+
+float soft_d(float b) { return b <= 0.25 ? ((16.0 * b - 12.0) * b + 4.0) * b : sqrt(b); }
+
+float hard(float b, float s) { return s <= 0.5 ? b * 2.0 * s : b + (2.0 * s - 1.0) - b * (2.0 * s - 1.0); }
+
+float sep(int m, float b, float s)
+{
+    if (m == 0) return hard(s, b);                                  // overlay = hard light with the two swapped
+    if (m == 1) return min(b, s);                                   // darken
+    if (m == 2) return max(b, s);                                   // lighten
+    if (m == 3) return b <= 0.0 ? 0.0 : (s >= 1.0 ? 1.0 : min(1.0, b / (1.0 - s)));          // colour dodge
+    if (m == 4) return b >= 1.0 ? 1.0 : (s <= 0.0 ? 0.0 : 1.0 - min(1.0, (1.0 - b) / s));   // colour burn
+    if (m == 5) return hard(b, s);                                  // hard light
+    if (m == 6) return s <= 0.5 ? b - (1.0 - 2.0 * s) * b * (1.0 - b) : b + (2.0 * s - 1.0) * (soft_d(b) - b);   // soft light
+    if (m == 7) return abs(b - s);                                  // difference
+    return b + s - 2.0 * b * s;                                     // exclusion
+}
+
+void main()
+{
+    vec4 s = texture(sampler2D(comp_src, comp_smp), c_uv);
+    if (mode.y > 0.5) { frag_color = s; return; }
+    vec4 d = texture(sampler2D(comp_dst, comp_smp), c_uv);
+    vec3 cs = s.a > 1e-5 ? s.rgb / s.a : vec3(0.0);
+    vec3 cb = d.a > 1e-5 ? d.rgb / d.a : vec3(0.0);
+    int m = int(mode.x + 0.5);
+    vec3 bl;
+    if (m <= 8) bl = vec3(sep(m, cb.r, cs.r), sep(m, cb.g, cs.g), sep(m, cb.b, cs.b));
+    else if (m == 9) bl = set_lum(set_sat(cs, sat(cb)), lum(cb));     // hue
+    else if (m == 10) bl = set_lum(set_sat(cb, sat(cs)), lum(cb));    // saturation
+    else if (m == 11) bl = set_lum(cs, lum(cb));                      // colour
+    else bl = set_lum(cb, lum(cs));                                   // luminosity
+    vec3 rgb = s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a) + s.a * d.a * clamp(bl, 0.0, 1.0);
+    frag_color = vec4(rgb, s.a + d.a * (1.0 - s.a));
+}
+
+@end
+
+@program comp comp_vs comp_fs

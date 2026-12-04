@@ -32,9 +32,10 @@ public static unsafe class Anim2dShowcaseApp
         new(11, "Drawings (SVG)",   "M8",  "Drawings imported from SVG files: a blurred belly, colours from a style sheet, 303 shapes, a clip path, an embedded photo - all moving; add more and watch the frame time"),
         new(12, "In a 3D world",    "M8",  "Characters standing in a Sokol.NET 3D scene: hidden behind boxes, facing the orbiting camera, a vector sign on a wall, a 2D overlay on top"),
         new(13, "Living shapes",    "M8",  "Shapes that keys and bones change: tentacles bent by bone chains, a breathing head, a spinner, a blob that turns into a star, a lamp, marching dashes"),
-        new(14, "Text",             "M9",  "Hebrew, Arabic and English paragraphs, animated letters, text on a path"),
-        new(15, "Layout",           "M10", "A scrolling list and a card that fits a phone and a tablet"),
-        new(16, "Scripting",        "M11", "A part driven by a C# script hook"),
+        new(14, "Blend modes",      "M8",  "Thirteen glass discs drifting over a sunset, each in a blend mode drawn through a layer: overlay, darken, lighten, dodge, burn, hard and soft light, difference, exclusion, hue, saturation, colour, luminosity"),
+        new(15, "Text",             "M9",  "Hebrew, Arabic and English paragraphs, animated letters, text on a path"),
+        new(16, "Layout",           "M10", "A scrolling list and a card that fits a phone and a tablet"),
+        new(17, "Scripting",        "M11", "A part driven by a C# script hook"),
     };
 
     static sg_pass_action _passAction;
@@ -65,6 +66,7 @@ public static unsafe class Anim2dShowcaseApp
         [11] = () => new DrawingsScene(),
         [12] = () => new World3DScene(),
         [13] = () => new LivingScene(),
+        [14] = () => new BlendScene(),
     };
     static readonly System.Collections.Generic.Dictionary<int, IShowcaseScene> _opened = new();
     static IShowcaseScene? _live;
@@ -289,6 +291,9 @@ public static unsafe class Anim2dShowcaseApp
         }
         _screen!.Update(winW, winH, dpi);
 
+        // work that needs passes of its own (layers), before the frame's pass
+        if (_live != null && _renderer != null)
+            _live.Prepare(_renderer, System.Numerics.Matrix4x4.CreateOrthographicOffCenter(0, winW, 0, winH, -1, 1), 0, 0, winW, MathF.Max(0, winH - LiveTop), sapp_widthf(), sapp_heightf());
         ScreenCapture.BeginFrame(_passAction);
         if (_live != null && _renderer != null)
         {

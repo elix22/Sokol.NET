@@ -4,7 +4,16 @@ using System.Collections.Generic;
 namespace Anim2D
 {
     /// <summary>How a slot's pixels combine with what is already drawn.</summary>
-    public enum SlotBlend : byte { Normal, Additive, Multiply, Screen }
+    /// <summary>
+    /// How a slot's pictures combine with what is drawn under them. Normal, additive, multiply and screen are fixed blend
+    /// states; the rest are drawn through a layer (the renderer combines the slot with a copy of what is under it, by the
+    /// W3C compositing formulas): costly, one layer pass per slot that uses one.
+    /// </summary>
+    public enum SlotBlend : byte
+    {
+        Normal, Additive, Multiply, Screen,
+        Overlay, Darken, Lighten, ColorDodge, ColorBurn, HardLight, SoftLight, Difference, Exclusion, Hue, Saturation, Color, Luminosity,
+    }
 
     /// <summary>
     /// Everything loaded from one skeleton file. Read-only after loading and shared by every

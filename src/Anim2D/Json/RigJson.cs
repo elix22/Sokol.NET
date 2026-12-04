@@ -944,7 +944,7 @@ namespace Anim2D
                     if (!s.Color.Equals(Rgba.White)) w.WriteString("color", s.Color.ToHex());
                     if (s.DarkColor is Rgba d) w.WriteString("dark", d.ToHex());
                     if (s.AttachmentName != null) w.WriteString("attachment", s.AttachmentName);
-                    if (s.Blend != SlotBlend.Normal) w.WriteString("blend", s.Blend.ToString().ToLowerInvariant());
+                    if (s.Blend != SlotBlend.Normal) w.WriteString("blend", BlendNames[(int)s.Blend]);
                     w.WriteEndObject();
                 }
                 w.WriteEndArray();
@@ -1564,13 +1564,18 @@ namespace Anim2D
             _ => throw new InvalidDataException("unknown sequence mode " + s),
         };
 
-        static SlotBlend ParseBlend(string? s) => s switch
+        /// <summary>The blend modes' names in the file, in <see cref="SlotBlend"/> order.</summary>
+        public static readonly string[] BlendNames =
         {
-            null or "normal" => SlotBlend.Normal,
-            "additive" => SlotBlend.Additive,
-            "multiply" => SlotBlend.Multiply,
-            "screen" => SlotBlend.Screen,
-            _ => throw new InvalidDataException("unknown blend mode " + s),
+            "normal", "additive", "multiply", "screen", "overlay", "darken", "lighten", "colorDodge", "colorBurn", "hardLight",
+            "softLight", "difference", "exclusion", "hue", "saturation", "color", "luminosity",
         };
+
+        static SlotBlend ParseBlend(string? s)
+        {
+            if (s == null) return SlotBlend.Normal;
+            for (int i = 0; i < BlendNames.Length; i++) if (string.Equals(BlendNames[i], s, StringComparison.OrdinalIgnoreCase)) return (SlotBlend)i;
+            throw new InvalidDataException("unknown blend mode " + s);
+        }
     }
 }

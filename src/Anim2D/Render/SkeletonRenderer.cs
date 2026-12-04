@@ -30,6 +30,11 @@ namespace Anim2D.Render
     ///   renderer.Draw(skeleton);
     ///   renderer.End();
     /// </code>
+    /// Slots with the other blend modes (overlay, darken, ... luminosity) are drawn through layers: call
+    /// <see cref="Prepare"/> after the Draw calls and before the game's pass begins (it renders the batch into the
+    /// renderer's own canvas, one layer pass per such slot); <see cref="End"/> then draws that canvas. Without Prepare
+    /// those slots are drawn with normal blending. The modes combine with what the batch drew under them (not with the
+    /// game's own picture).
     /// Must be used on the thread that owns the Sokol graphics context.
     /// </summary>
     public sealed unsafe class SkeletonRenderer : IDisposable
@@ -48,7 +53,7 @@ namespace Anim2D.Render
         static readonly List<StaticBlock> Stale = new();
         const int StaleFrames = 180;
         sg_shader _shader;
-        readonly Dictionary<(BlendState, bool), sg_pipeline> _pipelines = new();
+        readonly Dictionary<(BlendState, bool, bool), sg_pipeline> _pipelines = new();
         sg_buffer _vbuf, _ibuf;
         int _vcap = 16384, _icap = 24576;
         bool _grow;
@@ -105,22 +110,24 @@ namespace Anim2D.Render
             });
         }
 
-        sg_pipeline Pipeline(BlendState blend, bool depth)
+        /// <param name="canvas">For the renderer's own canvas (layers): RGBA8, no depth, one sample.</param>
+        sg_pipeline Pipeline(BlendState blend, bool depth, bool canvas = false)
         {
-            if (_pipelines.TryGetValue((blend, depth), out var pip)) return pip;
+            if (canvas) depth = false;
+            if (_pipelines.TryGetValue((blend, depth, canvas), out var pip)) return pip;
             var desc = new sg_pipeline_desc
             {
                 shader = _shader,
                 primitive_type = sg_primitive_type.SG_PRIMITIVETYPE_TRIANGLES,
                 index_type = sg_index_type.SG_INDEXTYPE_UINT16,
                 cull_mode = sg_cull_mode.SG_CULLMODE_NONE,
-                sample_count = _format.Samples,
+                sample_count = canvas ? 1 : _format.Samples,
                 label = "a2d-skeleton",
             };
-            desc.depth.pixel_format = _format.Depth;
+            desc.depth.pixel_format = canvas ? sg_pixel_format.SG_PIXELFORMAT_NONE : _format.Depth;
             desc.depth.compare = depth ? sg_compare_func.SG_COMPAREFUNC_LESS_EQUAL : sg_compare_func.SG_COMPAREFUNC_ALWAYS;
             desc.depth.write_enabled = false;
-            desc.colors[0].pixel_format = _format.Color;
+            desc.colors[0].pixel_format = canvas ? sg_pixel_format.SG_PIXELFORMAT_RGBA8 : _format.Color;
             var b = new sg_blend_state
             {
                 enabled = true,
@@ -149,7 +156,7 @@ namespace Anim2D.Render
             desc.layout.attrs[ATTR_a2d_skel_light] = new sg_vertex_attr_state { offset = 16, format = sg_vertex_format.SG_VERTEXFORMAT_UBYTE4N };
             desc.layout.attrs[ATTR_a2d_skel_dark] = new sg_vertex_attr_state { offset = 20, format = sg_vertex_format.SG_VERTEXFORMAT_UBYTE4N };
             pip = sg_make_pipeline(desc);
-            _pipelines[(blend, depth)] = pip;
+            _pipelines[(blend, depth, canvas)] = pip;
             return pip;
         }
 
@@ -166,6 +173,8 @@ namespace Anim2D.Render
             if (_inBatch) throw new InvalidOperationException("Begin called twice without End");
             _inBatch = true;
             _viewProj = viewProjection;
+            _vpW = viewportWidth; _vpH = viewportHeight;
+            _layered = _uploaded = false;
             _list.Clear();
             // Screen pixels per world unit, for vector shapes' curve detail and smooth edges (x axis of the view); a
             // perspective view (a skeleton in a 3D scene) has them measured at each bone instead.
@@ -229,7 +238,7 @@ namespace Anim2D.Render
         /// <summary>Adds a prepared draw list to the batch.</summary>
         public DrawList Batch => _list;
 
-        /// <summary>Uploads the batch and issues its draw calls into the open pass.</summary>
+        /// <summary>Uploads the batch and issues its draw calls into the open pass (or the canvas <see cref="Prepare"/> made).</summary>
         public void End()
         {
             if (!_inBatch) throw new InvalidOperationException("End called without Begin");
@@ -237,14 +246,193 @@ namespace Anim2D.Render
             LastDrawCalls = 0;
             long frame = (long)SApp.sapp_frame_count();
             if (frame % 60 == 0) FreeStale(frame);
+            if (_layered)
+            {
+                // the batch is in the canvas already: one picture over the viewport
+                _layered = false;
+                DrawCanvas();
+                return;
+            }
             if (_list.Runs.Count == 0) return;
+            if (!UploadBatch()) return;
+            DrawRuns(0, _list.RunSpan.Length, canvas: false, frame);
+        }
+
+        /// <summary>
+        /// Draws the batch into the renderer's own canvas when it has slots drawn through layers (blend modes past screen):
+        /// call it after the Draw calls and outside any pass; <see cref="End"/> then draws the canvas into the game's pass.
+        /// Does nothing (End draws as usual) when the batch has no such slot.
+        /// </summary>
+        public void Prepare()
+        {
+            if (!_inBatch) throw new InvalidOperationException("Prepare called outside Begin/End");
+            LayerRounds = 0;
+            if (_layered || !_list.HasLayers || !UploadBatch()) return;
+            long frame = (long)SApp.sapp_frame_count();
+            int w = Math.Max(1, (int)MathF.Round(_vpW)), h = Math.Max(1, (int)MathF.Round(_vpH));
+            EnsureCanvas(w, h);
+            var runs = _list.RunSpan;
+            int ri = 0;
+            BeginCanvas(_canvasA, true);
+            while (ri < runs.Length)
+            {
+                if (runs[ri].Layer == SlotBlend.Normal)
+                {
+                    int to = ri;
+                    while (to < runs.Length && runs[to].Layer == SlotBlend.Normal) to++;
+                    DrawRuns(ri, to, canvas: true, frame);
+                    ri = to;
+                    continue;
+                }
+                // The layered slots that follow one another, each with its pixel box (off-screen ones left out).
+                _pending.Clear();
+                int next = ri;
+                while (next < runs.Length && runs[next].Layer != SlotBlend.Normal)
+                {
+                    int key = runs[next].LayerKey, end = next;
+                    while (end < runs.Length && runs[end].LayerKey == key) end++;
+                    if (PixelBox(next, end, w, h, out int bx, out int by, out int bw, out int bh))
+                        _pending.Add(new LayerBox { From = next, To = end, Mode = runs[next].Layer, X = bx, Y = by, W = bw, H = bh });
+                    next = end;
+                }
+                // Done in rounds of three passes (a tiled GPU loads and stores a whole target each pass, whatever the
+                // scissor): a slot joins a round unless it overlaps a slot of the round or one held back before it (those
+                // must be combined first). Per round: the boxes of the canvas copied into a small target (the backdrops),
+                // the slots drawn alone into another (the layer), both the size of the round's box; then each slot
+                // combined back into the canvas by its mode, only in its box.
+                while (_pending.Count > 0)
+                {
+                    _round.Clear(); _held.Clear();
+                    for (int k = 0; k < _pending.Count; k++)
+                    {
+                        var c = _pending[k];
+                        if (Overlaps(c, _round) || Overlaps(c, _held)) _held.Add(c); else _round.Add(c);
+                    }
+                    _pending.Clear(); _pending.AddRange(_held);
+                    int ux = int.MaxValue, uy = int.MaxValue, ux1 = 0, uy1 = 0;
+                    for (int k = 0; k < _round.Count; k++)
+                    {
+                        var o = _round[k];
+                        ux = Math.Min(ux, o.X); uy = Math.Min(uy, o.Y); ux1 = Math.Max(ux1, o.X + o.W); uy1 = Math.Max(uy1, o.Y + o.H);
+                    }
+                    var (back, layer) = Small(ux1 - ux, uy1 - uy);
+                    int tw = back.W, th = back.H;
+                    // canvas clip space to the small targets' clip space (their top left at ux, uy)
+                    float ax = w / (float)tw, bxo = (w - 2f * ux) / tw - 1, ay = h / (float)th, byo = 1 - (h - 2f * uy) / th;
+                    var toSmall = new Matrix4x4(ax, 0, 0, 0, 0, ay, 0, 0, 0, 0, 1, 0, bxo, byo, 0, 1);
+                    LayerRounds++;
+                    sg_end_pass();
+                    BeginCanvas(back.C, false, dontCare: true);
+                    for (int k = 0; k < _round.Count; k++)
+                    {
+                        var o = _round[k];
+                        sg_apply_scissor_rect(o.X - ux, o.Y - uy, o.W, o.H, true);
+                        Combine(_canvasA, _canvasA, 0, copy: true, final: false, new Vector4(ax, ay, bxo, byo), new Vector4(0, 0, 1, 1));
+                    }
+                    sg_end_pass();
+                    BeginCanvas(layer.C, true);
+                    for (int k = 0; k < _round.Count; k++)
+                    {
+                        var o = _round[k];
+                        sg_apply_scissor_rect(o.X - ux, o.Y - uy, o.W, o.H, true);
+                        DrawRuns(o.From, o.To, canvas: true, frame, toSmall);
+                    }
+                    sg_end_pass();
+                    BeginCanvas(_canvasA, false);
+                    // the small targets' texture coordinates from the canvas's (their first row is the box's top on a
+                    // top-left back end, its bottom otherwise)
+                    float ou = ux / (float)w, ov = sg_query_features().origin_top_left ? uy / (float)h : (h - uy - th) / (float)h;
+                    var rect = new Vector4(ou, ov, w / (float)tw, h / (float)th);
+                    for (int k = 0; k < _round.Count; k++)
+                    {
+                        var o = _round[k];
+                        sg_apply_scissor_rect(o.X, o.Y, o.W, o.H, true);
+                        Combine(layer.C, back.C, (int)o.Mode - (int)SlotBlend.Overlay, copy: false, final: false, new Vector4(1, 1, 0, 0), rect);
+                    }
+                    sg_apply_scissor_rect(0, 0, w, h, true);
+                }
+                ri = next;
+            }
+            sg_end_pass();
+            _layered = true;
+        }
+
+        struct LayerBox { public int From, To, X, Y, W, H; public SlotBlend Mode; }
+        readonly List<LayerBox> _round = new(), _pending = new(), _held = new();
+
+        static bool Overlaps(in LayerBox c, List<LayerBox> boxes)
+        {
+            for (int k = 0; k < boxes.Count; k++)
+            {
+                var o = boxes[k];
+                if (c.X < o.X + o.W && o.X < c.X + c.W && c.Y < o.Y + o.H && o.Y < c.Y + c.H) return true;
+            }
+            return false;
+        }
+
+        // the small targets of a round (a backdrop copy and a layer), by size rounded up to 64 pixels; freed with the canvas
+        struct Small2 { public Canvas C; public int W, H; }
+        readonly Dictionary<(int, int), (Small2 back, Small2 layer)> _small = new();
+
+        (Small2 back, Small2 layer) Small(int w, int h)
+        {
+            w = Math.Min((w + 63) / 64 * 64, _canvasW); h = Math.Min((h + 63) / 64 * 64, _canvasH);
+            if (_small.TryGetValue((w, h), out var t)) return t;
+            t = (new Small2 { C = MakeCanvas(w, h, "a2d-backdrop"), W = w, H = h }, new Small2 { C = MakeCanvas(w, h, "a2d-layer"), W = w, H = h });
+            _small[(w, h)] = t;
+            return t;
+        }
+
+        /// <summary>
+        /// Layer rounds made by the last <see cref="Prepare"/>: three passes each; layered slots one after another share a
+        /// round while their boxes do not overlap.
+        /// </summary>
+        public int LayerRounds { get; private set; }
+
+        /// <summary>
+        /// The pixels (top-left origin, a pixel of margin) runs [from, to) cover in a w x h canvas; false when none. A
+        /// vertex behind the eye (a perspective view) gives the whole canvas.
+        /// </summary>
+        bool PixelBox(int from, int to, int w, int h, out int x, out int y, out int bw, out int bh)
+        {
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+            var runs = _list.RunSpan;
+            var verts = _list.Vertices;
+            var vp = _viewProj;
+            bool all = false;
+            for (int r = from; r < to && !all; r++)
+            {
+                ref readonly var run = ref runs[r];
+                var vs = verts.Slice(run.VertexStart, run.VertexCount);
+                for (int i = 0; i < vs.Length; i++)
+                {
+                    var c = Vector4.Transform(new Vector4(vs[i].X, vs[i].Y, 0, 1), vp);
+                    if (c.W <= 1e-6f) { all = true; break; }
+                    float nx = c.X / c.W, ny = c.Y / c.W;
+                    if (nx < x0) x0 = nx; if (nx > x1) x1 = nx; if (ny < y0) y0 = ny; if (ny > y1) y1 = ny;
+                }
+            }
+            if (all) { x = y = 0; bw = w; bh = h; return true; }
+            // clip space to pixels, top row first
+            int px0 = Math.Clamp((int)MathF.Floor((x0 * 0.5f + 0.5f) * w) - 1, 0, w), px1 = Math.Clamp((int)MathF.Ceiling((x1 * 0.5f + 0.5f) * w) + 1, 0, w);
+            int py0 = Math.Clamp((int)MathF.Floor((0.5f - y1 * 0.5f) * h) - 1, 0, h), py1 = Math.Clamp((int)MathF.Ceiling((0.5f - y0 * 0.5f) * h) + 1, 0, h);
+            x = px0; y = py0; bw = px1 - px0; bh = py1 - py0;
+            return bw > 0 && bh > 0;
+        }
+
+        // ── the batch's vertices for this frame, uploaded once (by Prepare or End) ──
+        bool _uploaded;
+        int _voff, _ioff;
+
+        bool UploadBatch()
+        {
+            if (_uploaded) return true;
             // The gradient ramps of vector shapes: uploaded again when a new gradient was made.
             if (PageTextures.RampVersion != GradientRamps.Version)
             {
                 PageTextures.LoadRgba8(GradientRamps.Page, GradientRamps.Pixels, GradientRamps.Width, GradientRamps.Height, premultiplied: true);
                 PageTextures.RampVersion = GradientRamps.Version;
             }
-
             int vbytes = _list.VertexCount * sizeof(DrawVertex), ibytes = _list.IndexCount * sizeof(ushort);
             if (vbytes > 0 && (sg_query_buffer_will_overflow(_vbuf, (nuint)vbytes) || sg_query_buffer_will_overflow(_ibuf, (nuint)ibytes)))
             {
@@ -252,30 +440,35 @@ namespace Anim2D.Render
                 while (_vcap * sizeof(DrawVertex) < vbytes * 2) _vcap *= 2;
                 while (_icap * sizeof(ushort) < ibytes * 2) _icap *= 2;
                 _grow = true;
-                return;
+                return false;
             }
-
-            int voff = 0, ioff = 0;
+            _voff = _ioff = 0;
             if (vbytes > 0)
             {
-                fixed (DrawVertex* v = _list.Vertices) voff = sg_append_buffer(_vbuf, new sg_range { ptr = v, size = (nuint)vbytes });
-                fixed (ushort* ix = _list.Indices) ioff = sg_append_buffer(_ibuf, new sg_range { ptr = ix, size = (nuint)ibytes });
+                fixed (DrawVertex* v = _list.Vertices) _voff = sg_append_buffer(_vbuf, new sg_range { ptr = v, size = (nuint)vbytes });
+                fixed (ushort* ix = _list.Indices) _ioff = sg_append_buffer(_ibuf, new sg_range { ptr = ix, size = (nuint)ibytes });
             }
+            _uploaded = true;
+            return true;
+        }
 
-            var vp = _viewProj;
+        /// <summary>Issues the draw calls of runs [from, to) into the open pass (the game's, or a canvas).</summary>
+        void DrawRuns(int from, int to, bool canvas, long frame, Matrix4x4? clip = null)
+        {
+            var vp = clip is { } c ? _viewProj * c : _viewProj;
             sg_pipeline current = default;
             bool viewOnly = false;      // the uniforms hold the plain view (not a block's transform with it)
             var runs = _list.RunSpan;
-            for (int ri = 0; ri < runs.Length; ri++)
+            for (int ri = from; ri < to; ri++)
             {
                 ref readonly var run = ref runs[ri];
-                var pip = Pipeline(run.Blend, DepthTest);
+                var pip = Pipeline(run.Blend, DepthTest, canvas);
                 if (pip.id != current.id) { sg_apply_pipeline(pip); current = pip; viewOnly = false; }
                 if (run.Block is { } block)
                 {
                     // a static block: its GPU copy (made once), moved by the bone transform in front of the view
-                    if (block.GpuVertices == 0) Upload(block);
                     block.LastDrawn = frame;
+                    if (block.GpuVertices == 0 && !Upload(block, frame)) continue;
                     var model = new Matrix4x4(run.A, run.C, 0, 0, run.B, run.D, 0, 0, 0, 0, 1, 0, run.X, run.Y, 0, 1);
                     var mvp = model * vp;
                     sg_apply_uniforms(UB_a2d_skel_params, new sg_range { ptr = &mvp, size = (nuint)sizeof(Matrix4x4) });
@@ -297,9 +490,9 @@ namespace Anim2D.Render
                 }
                 var bind = new sg_bindings();
                 bind.vertex_buffers[0] = _vbuf;
-                bind.vertex_buffer_offsets[0] = voff + run.VertexStart * sizeof(DrawVertex);
+                bind.vertex_buffer_offsets[0] = _voff + run.VertexStart * sizeof(DrawVertex);
                 bind.index_buffer = _ibuf;
-                bind.index_buffer_offset = ioff;
+                bind.index_buffer_offset = _ioff;
                 var page = run.Page;
                 bind.views[VIEW_a2d_skel_tex] = page != null && page.RendererHandle != 0 ? new sg_view { id = page.RendererHandle } : _whiteView;
                 bind.samplers[SMP_a2d_skel_smp] = page == null || page.Linear ? _linear : _nearest;
@@ -309,32 +502,169 @@ namespace Anim2D.Render
             }
         }
 
-        static void Upload(StaticBlock block)
+        // ── Layers: the canvas the batch is drawn into, the copy it swaps with, and one slot's layer ──
+        struct Canvas
         {
+            public sg_image Image;
+            public sg_view Color, Texture;
+            public sg_attachments Attachments;
+        }
+
+        Canvas _canvasA;
+        int _canvasW, _canvasH;
+        float _vpW, _vpH;
+        bool _layered;
+        sg_shader _compShader;
+        sg_pipeline _compPip, _finalPip;
+        sg_buffer _quad;
+
+        void EnsureCanvas(int w, int h)
+        {
+            if (_canvasA.Image.id != 0 && _canvasW == w && _canvasH == h) return;
+            FreeCanvas();
+            _canvasW = w; _canvasH = h;
+            _canvasA = MakeCanvas(w, h, "a2d-canvas");
+            if (_compShader.id != 0) return;
+            _compShader = sg_make_shader(a2d_comp_shader_desc(sg_query_backend()));
+            var quad = stackalloc float[] { -1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1 };
+            _quad = sg_make_buffer(new sg_buffer_desc { usage = { vertex_buffer = true, immutable = true }, data = new sg_range { ptr = quad, size = 12 * sizeof(float) }, label = "a2d-quad" });
+            // the combine pass writes its result as it is; the final picture goes over the game's pass, premultiplied
+            var comp = new sg_pipeline_desc { shader = _compShader, primitive_type = sg_primitive_type.SG_PRIMITIVETYPE_TRIANGLES, label = "a2d-combine" };
+            comp.layout.attrs[ATTR_a2d_comp_cpos] = new sg_vertex_attr_state { format = sg_vertex_format.SG_VERTEXFORMAT_FLOAT2 };
+            comp.depth.pixel_format = sg_pixel_format.SG_PIXELFORMAT_NONE;
+            comp.colors[0].pixel_format = sg_pixel_format.SG_PIXELFORMAT_RGBA8;
+            comp.sample_count = 1;
+            _compPip = sg_make_pipeline(comp);
+            var fin = new sg_pipeline_desc { shader = _compShader, primitive_type = sg_primitive_type.SG_PRIMITIVETYPE_TRIANGLES, label = "a2d-canvas" };
+            fin.layout.attrs[ATTR_a2d_comp_cpos] = new sg_vertex_attr_state { format = sg_vertex_format.SG_VERTEXFORMAT_FLOAT2 };
+            fin.depth.pixel_format = _format.Depth;
+            fin.depth.compare = sg_compare_func.SG_COMPAREFUNC_ALWAYS;
+            fin.colors[0].pixel_format = _format.Color;
+            fin.colors[0].blend = new sg_blend_state
+            {
+                enabled = true,
+                src_factor_rgb = sg_blend_factor.SG_BLENDFACTOR_ONE, dst_factor_rgb = sg_blend_factor.SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+                src_factor_alpha = sg_blend_factor.SG_BLENDFACTOR_ONE, dst_factor_alpha = sg_blend_factor.SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+            };
+            fin.sample_count = _format.Samples;
+            _finalPip = sg_make_pipeline(fin);
+        }
+
+        static Canvas MakeCanvas(int w, int h, string label)
+        {
+            var c = new Canvas
+            {
+                Image = sg_make_image(new sg_image_desc
+                {
+                    width = w, height = h, pixel_format = sg_pixel_format.SG_PIXELFORMAT_RGBA8, sample_count = 1,
+                    usage = { color_attachment = true }, label = label,
+                }),
+            };
+            c.Color = sg_make_view(new sg_view_desc { color_attachment = { image = c.Image }, label = label });
+            c.Texture = sg_make_view(new sg_view_desc { texture = { image = c.Image }, label = label });
+            c.Attachments = default;
+            c.Attachments.colors[0] = c.Color;
+            return c;
+        }
+
+        void FreeCanvas()
+        {
+            if (_canvasA.Image.id != 0) { sg_destroy_view(_canvasA.Color); sg_destroy_view(_canvasA.Texture); sg_destroy_image(_canvasA.Image); }
+            _canvasA = default;
+            foreach (var (b, l) in _small.Values)
+            {
+                sg_destroy_view(b.C.Color); sg_destroy_view(b.C.Texture); sg_destroy_image(b.C.Image);
+                sg_destroy_view(l.C.Color); sg_destroy_view(l.C.Texture); sg_destroy_image(l.C.Image);
+            }
+            _small.Clear();
+        }
+
+        static void BeginCanvas(in Canvas c, bool clear, bool dontCare = false)
+        {
+            var action = default(sg_pass_action);
+            action.colors[0].load_action = dontCare ? sg_load_action.SG_LOADACTION_DONTCARE : clear ? sg_load_action.SG_LOADACTION_CLEAR : sg_load_action.SG_LOADACTION_LOAD;
+            action.colors[0].clear_value = new sg_color { r = 0, g = 0, b = 0, a = 0 };
+            sg_begin_pass(new sg_pass { action = action, attachments = c.Attachments, label = "a2d-canvas" });
+        }
+
+        /// <summary>A full-viewport pass of the combine shader: source over backdrop by a mode, or (copy) the source alone.</summary>
+        void Combine(in Canvas source, in Canvas backdrop, int mode, bool copy, bool final, Vector4 place, Vector4 rect)
+        {
+            sg_apply_pipeline(final ? _finalPip : _compPip);
+            var b = new sg_bindings();
+            b.vertex_buffers[0] = _quad;
+            b.views[VIEW_a2d_comp_src] = source.Texture;
+            b.views[VIEW_a2d_comp_dst] = backdrop.Texture;
+            b.samplers[SMP_a2d_comp_smp] = _nearest;
+            sg_apply_bindings(b);
+            var vs = stackalloc Vector4[3];
+            vs[0] = new Vector4(sg_query_features().origin_top_left ? 1 : 0, 0, 0, 0); vs[1] = place; vs[2] = rect;
+            sg_apply_uniforms(UB_a2d_comp_vs_params, new sg_range { ptr = vs, size = 48 });
+            var m = new Vector4(mode, copy ? 1 : 0, 0, 0);
+            sg_apply_uniforms(UB_a2d_comp_fs_params, new sg_range { ptr = &m, size = 16 });
+            sg_draw(0, 6, 1);
+            LastDrawCalls++;
+        }
+
+        /// <summary>The canvas over the game's open pass (its viewport).</summary>
+        void DrawCanvas() => Combine(_canvasA, _canvasA, 0, copy: true, final: true, new Vector4(1, 1, 0, 0), new Vector4(0, 0, 1, 1));
+
+        /// <summary>
+        /// Makes a block's GPU copy. Blocks keep their buffers until not drawn for a while; when they would fill a good part
+        /// of Sokol's buffer pool (shapes replaced again and again, an editor's quick edits), those not drawn in the last
+        /// two frames go first. False: no buffers to be had (the block is skipped this frame).
+        /// </summary>
+        static bool Upload(StaticBlock block, long frame)
+        {
+            int pool = sg_query_desc().buffer_pool_size;
+            if (pool <= 0) pool = 128;
+            if ((LiveBlocks.Count + 1) * 2 > pool * 3 / 4) FreeOlderThan(frame, 1);
+            if (!MakeBuffers(block))
+            {
+                // the pool is full: blocks not drawn lately go, then once more
+                FreeOlderThan(frame, 1);
+                if (!MakeBuffers(block)) return false;
+            }
+            LiveBlocks.Add(block);
+            return true;
+        }
+
+        static bool MakeBuffers(StaticBlock block)
+        {
+            sg_buffer vb, ib;
             fixed (DrawVertex* v = block.Vertices)
-                block.GpuVertices = sg_make_buffer(new sg_buffer_desc
+                vb = sg_make_buffer(new sg_buffer_desc
                 {
                     usage = { vertex_buffer = true, immutable = true },
                     data = new sg_range { ptr = v, size = (nuint)(block.Vertices.Length * sizeof(DrawVertex)) },
                     label = "a2d-static-vertices",
-                }).id;
+                });
             fixed (ushort* ix = block.Indices)
-                block.GpuIndices = sg_make_buffer(new sg_buffer_desc
+                ib = sg_make_buffer(new sg_buffer_desc
                 {
                     usage = { index_buffer = true, immutable = true },
                     data = new sg_range { ptr = ix, size = (nuint)(block.Indices.Length * sizeof(ushort)) },
                     label = "a2d-static-indices",
-                }).id;
-            LiveBlocks.Add(block);
+                });
+            if (sg_query_buffer_state(vb) != sg_resource_state.SG_RESOURCESTATE_VALID || sg_query_buffer_state(ib) != sg_resource_state.SG_RESOURCESTATE_VALID)
+            {
+                sg_destroy_buffer(vb); sg_destroy_buffer(ib);
+                return false;
+            }
+            block.GpuVertices = vb.id; block.GpuIndices = ib.id;
+            return true;
+        }
+
+        /// <summary>Frees the GPU copies of blocks not drawn in the last <paramref name="frames"/> frames.</summary>
+        static void FreeOlderThan(long frame, int frames)
+        {
+            Stale.Clear();
+            for (int i = 0; i < LiveBlocks.Count; i++) if (frame - LiveBlocks[i].LastDrawn > frames) Stale.Add(LiveBlocks[i]);
+            for (int i = 0; i < Stale.Count; i++) Free(Stale[i]);
         }
 
         /// <summary>GPU copies of blocks not drawn for a while are freed (made again if drawn again).</summary>
-        static void FreeStale(long frame)
-        {
-            Stale.Clear();
-            for (int i = 0; i < LiveBlocks.Count; i++) if (frame - LiveBlocks[i].LastDrawn > StaleFrames) Stale.Add(LiveBlocks[i]);
-            for (int i = 0; i < Stale.Count; i++) Free(Stale[i]);
-        }
+        static void FreeStale(long frame) => FreeOlderThan(frame, StaleFrames);
 
         static void Free(StaticBlock b)
         {
@@ -353,6 +683,12 @@ namespace Anim2D.Render
         public void Dispose()
         {
             FreeStaticBlocks();
+            FreeCanvas();
+            if (_compShader.id != 0)
+            {
+                sg_destroy_pipeline(_compPip); sg_destroy_pipeline(_finalPip); sg_destroy_buffer(_quad); sg_destroy_shader(_compShader);
+                _compShader = default;
+            }
             foreach (var p in _pipelines.Values) sg_destroy_pipeline(p);
             _pipelines.Clear();
             sg_destroy_buffer(_vbuf); sg_destroy_buffer(_ibuf);

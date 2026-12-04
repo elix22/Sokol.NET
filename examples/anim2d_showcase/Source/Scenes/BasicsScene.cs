@@ -20,6 +20,11 @@ interface IShowcaseScene
     void Pointer(float x, float y, bool press) { }
     /// <summary>The pointer released (a mouse button, a finger lifted), in the same space.</summary>
     void PointerUp(float x, float y) { }
+    /// <summary>
+    /// Before the frame's pass begins (no pass open): for work that needs passes of its own, such as blend modes drawn
+    /// through layers. The area as for Draw; the window in pixels.
+    /// </summary>
+    void Prepare(SkeletonRenderer renderer, in Matrix4x4 viewProj, float x, float y, float w, float h, float pixelsW, float pixelsH) { }
 }
 
 /// <summary>Scene 1: bones, images, skin swaps, mixing on tracks, events, two-colour tint, blend modes.</summary>
