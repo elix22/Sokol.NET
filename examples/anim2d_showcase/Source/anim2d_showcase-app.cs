@@ -37,6 +37,7 @@ public static unsafe class Anim2dShowcaseApp
         new(16, "Layout",           "M10", "One file laid out on a phone and a tablet: a header, a carousel that goes round, tags that wrap, a grid, and a list of 1000 rows that scrolls (only the rows in sight are made)"),
         new(17, "Scripting",        "M11", "A part made in the editor and driven by C# scripts of all seven hooks: sparks round a breathing blob, chips round a ring, an energy bar on notches, a machine that flashes when charged, a springy bob; tap the core"),
         new(18, "Effects",          "M12", "Particle effects made in the Effekseer editor on a character: a laser from the hand follows the waving arm in front of it, a burst on the hip plays behind the body"),
+        new(19, "Beam, lightning, trail", "M12", "The effects built into Anim2D on the walking hero: a waving beam from the front hand, lightning that strikes anew 12 times a second from the back hand, a trail behind the front foot"),
     };
 
     static sg_pass_action _passAction;
@@ -72,6 +73,7 @@ public static unsafe class Anim2dShowcaseApp
         [16] = () => new LayoutScene(),
         [17] = () => new ScriptingScene(),
         [18] = () => new EffectsScene(),
+        [19] = () => new BuiltInEffectsScene(),
     };
     static readonly System.Collections.Generic.Dictionary<int, IShowcaseScene> _opened = new();
     static IShowcaseScene? _live;

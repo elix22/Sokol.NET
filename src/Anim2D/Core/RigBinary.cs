@@ -115,6 +115,11 @@ namespace Anim2D
                         case PointAttachment pt:
                             o.U8(5); o.Str(pt.Name, st); o.F32(pt.X); o.F32(pt.Y); o.F32(pt.Rotation);
                             break;
+                        case EffectAttachment fx:
+                            // the values' count first: a reader skips settings added after it was written, and takes defaults for missing ones
+                            o.U8(16); o.Str(fx.Name, st); o.U8((byte)fx.Kind); o.F32(fx.X); o.F32(fx.Y); o.F32(fx.Rotation); o.Str(fx.Target, st);
+                            o.U32((uint)fx.Values.Length); foreach (var v in fx.Values) o.F32(v);
+                            break;
                         case ParticleEffectAttachment pe:
                             o.U8(15); o.Str(pe.Name, st); o.Str(pe.Effect, st);
                             o.F32(pe.X); o.F32(pe.Y); o.F32(pe.Rotation); o.F32(pe.Scale); o.F32(pe.Speed);
@@ -580,6 +585,18 @@ namespace Anim2D
                         result = ReadText(ref r, r.Str() ?? placeholder);
                     else if (type == 5)
                         result = new PointAttachment(r.Str() ?? placeholder) { X = r.F32(), Y = r.F32(), Rotation = r.F32() };
+                    else if (type == 16)
+                    {
+                        string fname = r.Str() ?? placeholder;
+                        int kind = r.U8();
+                        if (kind > (int)EffectKind.Trail) throw new InvalidDataException("damaged effect kind");
+                        var fx = new EffectAttachment(fname, (EffectKind)kind) { X = r.F32(), Y = r.F32(), Rotation = r.F32() };
+                        fx.Target = r.Str() ?? "";
+                        uint valueCount = r.U32();
+                        if (valueCount > 4096) throw new InvalidDataException("damaged effect values");
+                        for (uint vi = 0; vi < valueCount; vi++) { float v = r.F32(); if (vi < fx.Values.Length) fx.Values[vi] = v; }
+                        result = fx;
+                    }
                     else if (type == 15)
                     {
                         var pe = new ParticleEffectAttachment(r.Str() ?? placeholder)

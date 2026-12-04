@@ -385,6 +385,13 @@ namespace Anim2D
                         if (clipping && clipEnd != null && slot.Data == clipEnd) { clipping = false; _clipper.End(); }
                         continue;
                     }
+                    case EffectAttachment effect:
+                    {
+                        if (_seg.Count > 0) FlushSegment(ref bx0, ref by0, ref bx1, ref by1);
+                        AddEffect(skeleton, slot, effect, ref bx0, ref by0, ref bx1, ref by1);
+                        if (clipping && clipEnd != null && slot.Data == clipEnd) { clipping = false; _clipper.End(); }
+                        continue;
+                    }
                     case ParticleEffectAttachment particles:
                     {
                         if (_seg.Count > 0) FlushSegment(ref bx0, ref by0, ref bx1, ref by1);

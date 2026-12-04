@@ -510,6 +510,20 @@ namespace Anim2D
                     return ReadText(e, name);
                 case "point":
                     return new PointAttachment(name) { X = Float(e, "x", 0), Y = Float(e, "y", 0), Rotation = Float(e, "rotation", 0) };
+                case "effect":
+                {
+                    string kindName = Str(e, "kind") ?? "beam";
+                    int k = Array.IndexOf(EffectSettings.KindNames, kindName);
+                    if (k < 0) throw new InvalidDataException($"effect '{name}': unknown kind '{kindName}'");
+                    var fx = new EffectAttachment(name, (EffectKind)k)
+                        { X = Float(e, "x", 0), Y = Float(e, "y", 0), Rotation = Float(e, "rotation", 0), Target = Str(e, "target") ?? "" };
+                    foreach (var st in EffectSettings.Of(fx.Kind))
+                    {
+                        if (st.Kind == EffectValueKind.Color) fx.SetColor(st.Name, Color(e, st.Name, st.DefaultColor));
+                        else fx.Set(st.Name, st.Kind == EffectValueKind.Toggle ? (Bool(e, st.Name, st.Default != 0) ? 1 : 0) : Float(e, st.Name, st.Default));
+                    }
+                    return fx;
+                }
                 case "particles":
                     return new ParticleEffectAttachment(name)
                     {
@@ -1114,6 +1128,22 @@ namespace Anim2D
                 case PointAttachment pt:
                     w.WriteString("type", "point");
                     Num(w, "x", pt.X, 0); Num(w, "y", pt.Y, 0); Num(w, "rotation", pt.Rotation, 0);
+                    break;
+                case EffectAttachment fx:
+                    w.WriteString("type", "effect");
+                    w.WriteString("kind", EffectSettings.KindNames[(int)fx.Kind]);
+                    Num(w, "x", fx.X, 0); Num(w, "y", fx.Y, 0); Num(w, "rotation", fx.Rotation, 0);
+                    if (fx.Target.Length > 0) w.WriteString("target", fx.Target);
+                    foreach (var st in EffectSettings.Of(fx.Kind))
+                    {
+                        if (st.Kind == EffectValueKind.Color)
+                        {
+                            var c = fx.GetColor(st.Name);
+                            if (!c.Equals(st.DefaultColor)) w.WriteString(st.Name, c.ToHex());
+                        }
+                        else if (st.Kind == EffectValueKind.Toggle) { bool on = fx.Values[st.Offset] != 0; if (on != (st.Default != 0)) w.WriteBoolean(st.Name, on); }
+                        else Num(w, st.Name, fx.Values[st.Offset], st.Default);
+                    }
                     break;
                 case ParticleEffectAttachment pe:
                     w.WriteString("type", "particles");
