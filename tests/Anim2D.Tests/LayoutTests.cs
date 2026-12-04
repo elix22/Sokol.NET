@@ -277,6 +277,65 @@ public class LayoutTests
     }
 
     [Fact]
+    public void AScrollingVirtualListMakesNoPartsAndLaysPlainLabelsOutWithoutAllocating()
+    {
+        // the rows: a label bound to the row's index through a template ("Row 12"); the window grows and shrinks by a row
+        // as the list scrolls: the parts it gives back are kept and used again (before: a part made and dropped each time)
+        var item = new SkeletonData { Name = "row" };
+        item.Bones.Add(new BoneData(0, "root", null));
+        var skin = new SkinData("default"); item.Skins.Add(skin); item.DefaultSkin = skin;
+        var label = Words("Row");
+        label.Sizing = TextSizing.AutoWidth; label.FitLayout = false;
+        item.Slots.Add(new SlotData(0, "label", item.Bones[0]) { AttachmentName = label.Name });
+        skin.Set(0, label.Name, label);
+        var im = new DataModelData("row");
+        im.Values.Add(new DataValueDef("index", DataKind.Number));
+        var b = new BindingData { Value = "index", Target = BindingTarget.SlotText, Name = "label" };
+        b.Converters.Add(new ConverterData { Kind = ConverterKind.ToText, A = 0 });
+        b.Converters.Add(new ConverterData { Kind = ConverterKind.Template, Text = "Row {0}" });
+        im.Bindings.Add(b);
+        item.DataModels.Add(im);
+        var r = new Rig(l => { l.Scroll = ScrollAxis.Vertical; });
+        r.Data.Nested["row"] = item;
+        r.Show("root", new NestedSkeletonAttachment("rows") { Skeleton = "row", StepY = -44, Model = "row" });
+        var itemModel = new DataModelData("item");
+        itemModel.Values.Add(new DataValueDef("score", DataKind.Number));
+        r.Data.DataModels.Add(itemModel);
+        var m = new DataModelData("list");
+        m.Values.Add(new DataValueDef("items", DataKind.List) { ItemModel = "item" });
+        m.Bindings.Add(new BindingData { Value = "items", Target = BindingTarget.ListRepeat, Name = "root-slot" });
+        r.Data.DataModels.Add(m);
+        var s = r.Make(360, 300);
+        var data = new DataInstance(s, m, null);
+        data.GetList("items").Resize(5000);
+        var slot = s.FindSlot("root-slot")!;
+        var draw = new DrawList { PixelsPerUnit = 1 };
+        var parts = new HashSet<NestedPart>();
+        float off = 0;
+        void Frame(float step)
+        {
+            off += step;
+            s.Layout!.ScrollTo(0, off);
+            data.Apply(1 / 60f); s.Animate(1 / 60f); s.UpdateWorldTransform();
+            draw.Clear(); draw.Add(s);
+            foreach (var p in slot.Repeats) parts.Add(p);
+        }
+        for (int i = 0; i < 400; i++) Frame(i % 2 == 0 ? 7 : 13);      // every place in a row seen: parts and labels made
+        int made = parts.Count;
+        Assert.InRange(made, 7, 12);                                     // the most ever in sight (and a row each side)
+        // a slow scroll: rows move, the window grows and shrinks, a label changes now and then: nothing new but the labels' text
+        long best = long.MaxValue;
+        for (int w = 0; w < 3; w++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 60; i++) Frame(3);
+            best = Math.Min(best, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.InRange(best / 60, 0, 40);                               // a few new "Row n" strings in a second, nothing else
+        Assert.Equal(made, parts.Count);                                 // no part made while scrolling
+    }
+
+    [Fact]
     public void ListRowsLaidOutThemselvesTakeTheListsWidth()
     {
         // the row: its root a box as wide as it is given and 36 high, a bar fitted to it

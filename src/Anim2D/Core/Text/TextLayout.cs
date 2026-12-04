@@ -103,6 +103,33 @@ namespace Anim2D
         readonly List<float> _widths = new();
         readonly List<int> _logical = new();
         readonly StringBuilder _line = new();
+        // the plain route (no right-to-left or Arabic letters): scratch kept between builds, so a label that changes as a
+        // list scrolls is laid out again without new arrays or strings
+        int[] _identity = Array.Empty<int>(), _wordOf = Array.Empty<int>(), _letterOf = Array.Empty<int>();
+        char[] _lineChars = Array.Empty<char>();
+
+        int[] Identity(int n)
+        {
+            if (_identity.Length < n)
+            {
+                _identity = new int[Math.Max(n, _identity.Length * 2)];
+                for (int i = 0; i < _identity.Length; i++) _identity[i] = i;
+            }
+            return _identity;
+        }
+
+        /// <summary>True when [a, b) of <paramref name="s"/> needs no Arabic joining and no bidirectional reordering.</summary>
+        static bool Plain(string s, int a, int b)
+        {
+            for (int i = a; i < b; i++)
+            {
+                char c = s[i];
+                if (c < 0x0590) continue;
+                if (c <= 0x08FF || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF) || c is '\u200E' or '\u200F'
+                    || (c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069) || char.IsSurrogate(c)) return false;
+            }
+            return true;
+        }
 
         void Make(TextAttachment t, string text, SkeletonData? data, float scale)
         {
@@ -116,7 +143,7 @@ namespace Anim2D
             {
                 int end = text.IndexOf('\n', start);
                 if (end < 0) end = text.Length;
-                string para = text.Substring(start, end - start).TrimEnd('\r');
+                string para = (start == 0 && end == text.Length ? text : text.Substring(start, end - start)).TrimEnd('\r');
                 y = Paragraph(t, para, start, data, scale, maxWidth, y, ref word, ref letter);
                 y -= t.ParagraphSpacing * scale;
                 start = end + 1;
@@ -160,7 +187,10 @@ namespace Anim2D
         float Paragraph(TextAttachment t, string para, int offset, SkeletonData? data, float scale, float maxWidth, float y, ref int word, ref int letter)
         {
             bool rtl = t.Direction == TextDirection.RightToLeft || (t.Direction == TextDirection.Auto && FirstStrongIsRtl(para));
-            string shaped = Sokol.GUI.ArabicShaper.Shape(para, out int[] toLogical);
+            string shaped;
+            int[] toLogical;
+            if (Plain(para, 0, para.Length)) { shaped = para; toLogical = Identity(para.Length); }      // nothing to join
+            else shaped = Sokol.GUI.ArabicShaper.Shape(para, out toLogical);
             // each shaped letter's width (for breaking; kerning is added once lines are ordered)
             _widths.Clear();
             for (int i = 0; i < shaped.Length; i++)
@@ -215,20 +245,38 @@ namespace Anim2D
         float Line(TextAttachment t, string shaped, int[] toLogical, int offset, int a, int b, bool rtl, SkeletonData? data, float scale, float top,
                    ref int word, ref int letter, string? tail = null)
         {
-            _line.Clear();
-            _line.Append(rtl ? '‏' : '‎');           // the paragraph's direction, fixed for this line
-            _line.Append(shaped, a, b - a);
-            if (tail != null) _line.Append(tail);
-            string logicalLine = _line.ToString();
-            var (visual, map) = BidiSharp.Bidi.LogicalToVisualWithMap(logicalLine);
+            ReadOnlySpan<char> logicalLine, visual;
+            int[] map;
+            if (!rtl && Plain(shaped, a, b) && (tail == null || Plain(tail, 0, tail.Length)))
+            {
+                // left to right throughout: the order is the reading order (nothing new made)
+                int n = 1 + (b - a) + (tail?.Length ?? 0);
+                if (_lineChars.Length < n) _lineChars = new char[Math.Max(n, _lineChars.Length * 2)];
+                _lineChars[0] = '\u200E';
+                shaped.AsSpan(a, b - a).CopyTo(_lineChars.AsSpan(1));
+                tail?.AsSpan().CopyTo(_lineChars.AsSpan(1 + b - a));
+                logicalLine = visual = _lineChars.AsSpan(0, n);
+                map = Identity(n);
+            }
+            else
+            {
+                _line.Clear();
+                _line.Append(rtl ? '‏' : '‎');           // the paragraph's direction, fixed for this line
+                _line.Append(shaped, a, b - a);
+                if (tail != null) _line.Append(tail);
+                string line = _line.ToString();
+                var (v, m) = BidiSharp.Bidi.LogicalToVisualWithMap(line);
+                logicalLine = line; visual = v; map = m;
+            }
             int first = Glyphs.Count;
             float x = 0, ascent = 0, descent = 0, gap = 0;
             Font? prevFont = null; int prevGlyph = -1;
             // words and letters count in reading order: the line's letters numbered first, then placed in visual order
             int lineIndex = Lines.Count;
             int wordStart = word, letterStart = letter;
-            var wordOf = new int[logicalLine.Length];
-            var letterOf = new int[logicalLine.Length];
+            if (_wordOf.Length < logicalLine.Length) { _wordOf = new int[Math.Max(logicalLine.Length, _wordOf.Length * 2)]; _letterOf = new int[_wordOf.Length]; }
+            var wordOf = _wordOf;
+            var letterOf = _letterOf;
             bool inWord = false;
             for (int i = 1; i < logicalLine.Length; i++)
             {

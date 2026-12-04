@@ -162,6 +162,9 @@ namespace Anim2D
         public bool Repeating { get; internal set; }
         /// <summary>The copies of the nested part, one per list item, when <see cref="Repeating"/>.</summary>
         public readonly List<NestedPart> Repeats = new();
+        // parts a virtual list's window gave back as it shrank (it grows and shrinks by a row as the list scrolls): kept,
+        // not drawn, and used again before a new part is made - scrolling makes and drops nothing
+        internal readonly List<NestedPart> SpareRepeats = new();
         internal NestedSkeletonAttachment? RepeatFor;
         /// <summary>
         /// A virtual list (plan M10): the list item <see cref="Repeats"/>[0] shows, and how many items the list has. Only the
@@ -567,12 +570,16 @@ namespace Anim2D
             if (!slot.Repeating) { slot.Repeating = true; slot.Part = null; slot.NestedFor = null; }
             if (slot.Attachment is not NestedSkeletonAttachment na || !Data.Nested.TryGetValue(na.Skeleton, out var nd))
             {
-                slot.Repeats.Clear(); slot.RepeatFor = null;
+                slot.Repeats.Clear(); slot.SpareRepeats.Clear(); slot.RepeatFor = null;
                 return;
             }
-            if (slot.RepeatFor != na) { slot.Repeats.Clear(); slot.RepeatFor = na; }
-            if (slot.Repeats.Count > count) slot.Repeats.RemoveRange(count, slot.Repeats.Count - count);
-            while (slot.Repeats.Count < count) slot.Repeats.Add(new NestedPart(nd, na));
+            if (slot.RepeatFor != na) { slot.Repeats.Clear(); slot.SpareRepeats.Clear(); slot.RepeatFor = na; }
+            while (slot.Repeats.Count > count) { slot.SpareRepeats.Add(slot.Repeats[^1]); slot.Repeats.RemoveAt(slot.Repeats.Count - 1); }
+            while (slot.Repeats.Count < count)
+            {
+                if (slot.SpareRepeats.Count > 0) { slot.Repeats.Add(slot.SpareRepeats[^1]); slot.SpareRepeats.RemoveAt(slot.SpareRepeats.Count - 1); }
+                else slot.Repeats.Add(new NestedPart(nd, na));
+            }
         }
 
         /// <summary>
