@@ -488,6 +488,8 @@ namespace Anim2D
                     ReadPolygonVertices(path, Floats(e, "vertices"), data, name);
                     return path;
                 }
+                case "shape":
+                    return ReadShape(e, name);
                 case "point":
                     return new PointAttachment(name) { X = Float(e, "x", 0), Y = Float(e, "y", 0), Rotation = Float(e, "rotation", 0) };
                 case "nested":
@@ -1056,6 +1058,10 @@ namespace Anim2D
                         }
                     }
                     w.WriteEndArray();
+                    break;
+                case ShapeAttachment sh:
+                    w.WriteString("type", "shape");
+                    WriteShape(w, sh);
                     break;
                 case PointAttachment pt:
                     w.WriteString("type", "point");

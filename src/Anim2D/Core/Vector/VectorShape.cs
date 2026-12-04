@@ -1,0 +1,273 @@
+using System;
+using System.Collections.Generic;
+
+namespace Anim2D
+{
+    // Vector shapes (design section 10, option A): paths become triangles on the CPU, with a thin soft fringe for smooth
+    // edges, gradients as per-vertex colours on finely cut triangles, no stencil and no texture. A shape that does not
+    // change is triangulated once in its bone's space and only moved with the bone.
+
+    public enum ShapeKind : byte { Path, Rectangle, Ellipse, Polygon, Star, Triangle }
+    public enum FillRule : byte { NonZero, EvenOdd }
+    public enum StrokeCap : byte { Butt, Round, Square }
+    public enum StrokeJoin : byte { Miter, Round, Bevel }
+    /// <summary>Where a closed outline's stroke lies: on it, inside it or outside it.</summary>
+    public enum StrokeAlign : byte { Center, Inside, Outside }
+    public enum PaintKind : byte { Solid, Linear, Radial }
+
+    public struct GradientStop
+    {
+        public float Position;
+        public Rgba Color;
+        public GradientStop(float position, Rgba color) { Position = position; Color = color; }
+    }
+
+    /// <summary>
+    /// How a fill or stroke is coloured. Solid: <see cref="Color"/>. Linear: from (X0, Y0) to (X1, Y1). Radial: centred at
+    /// (X0, Y0), reaching its last stop at the distance to (X1, Y1). Coordinates are in the shape's space.
+    /// </summary>
+    public sealed class Paint
+    {
+        public PaintKind Kind;
+        public Rgba Color = Rgba.White;
+        public float X0, Y0, X1, Y1;
+        public readonly List<GradientStop> Stops = new();
+        public float Opacity = 1;
+
+        public static Paint Solid(Rgba c) => new() { Color = c };
+
+        public Rgba At(float x, float y)
+        {
+            Rgba c;
+            if (Kind == PaintKind.Solid || Stops.Count == 0) c = Color;
+            else
+            {
+                float t;
+                float dx = X1 - X0, dy = Y1 - Y0, l2 = dx * dx + dy * dy;
+                if (Kind == PaintKind.Linear) t = l2 > 1e-12f ? ((x - X0) * dx + (y - Y0) * dy) / l2 : 0;
+                else t = l2 > 1e-12f ? MathF.Sqrt(((x - X0) * (x - X0) + (y - Y0) * (y - Y0)) / l2) : 0;
+                c = StopAt(t);
+            }
+            c.A *= Opacity;
+            return c;
+        }
+
+        Rgba StopAt(float t)
+        {
+            if (t <= Stops[0].Position) return Stops[0].Color;
+            for (int i = 1; i < Stops.Count; i++)
+                if (t <= Stops[i].Position)
+                {
+                    var a = Stops[i - 1]; var b = Stops[i];
+                    float f = b.Position - a.Position < 1e-6f ? 1 : (t - a.Position) / (b.Position - a.Position);
+                    return new Rgba(a.Color.R + (b.Color.R - a.Color.R) * f, a.Color.G + (b.Color.G - a.Color.G) * f,
+                                    a.Color.B + (b.Color.B - a.Color.B) * f, a.Color.A + (b.Color.A - a.Color.A) * f);
+                }
+            return Stops[^1].Color;
+        }
+
+        /// <summary>How long the gradient is (its triangles are cut finer than this); 0 for a solid paint.</summary>
+        internal float Span => Kind == PaintKind.Solid || Stops.Count < 2 ? 0 : MathF.Sqrt((X1 - X0) * (X1 - X0) + (Y1 - Y0) * (Y1 - Y0));
+    }
+
+    public sealed class ShapeFill
+    {
+        public Paint Paint = Paint.Solid(Rgba.White);
+        public FillRule Rule;
+        /// <summary>A soft edge this wide (shape units) for glows and shadows; 0 = the one-pixel smooth edge.</summary>
+        public float Feather;
+        public bool Visible = true;
+    }
+
+    public sealed class ShapeStroke
+    {
+        public Paint Paint = Paint.Solid(Rgba.Black);
+        public float Width = 1;
+        public StrokeCap Cap;
+        public StrokeJoin Join;
+        public StrokeAlign Align;
+        public float MiterLimit = 4;
+        /// <summary>Trim: the part of the outline stroked, start..end as fractions of its length, moved along by offset (wraps).</summary>
+        public float TrimStart, TrimEnd = 1, TrimOffset;
+        /// <summary>Dashes: lengths on, off, on, off... (shape units); none = solid.</summary>
+        public float[] Dashes = Array.Empty<float>();
+        public float DashOffset;
+        public bool Visible = true;
+    }
+
+    /// <summary>A path of cubic Bezier knots: per knot six numbers - in handle x, y, point x, y, out handle x, y.</summary>
+    public sealed class ShapeContour
+    {
+        public bool Closed = true;
+        public float[] Knots = Array.Empty<float>();
+        public int Count => Knots.Length / 6;
+    }
+
+    /// <summary>
+    /// A vector shape shown in a slot: a rectangle (rounded), ellipse, polygon, star, triangle or pen path, with fills and
+    /// strokes. Placed at (X, Y), turned by Rotation, in its bone's space.
+    /// </summary>
+    public sealed class ShapeAttachment : Attachment
+    {
+        public ShapeKind Kind;
+        public float X, Y, Rotation;
+        public float Width = 100, Height = 100, CornerRadius;
+        /// <summary>Polygon and star: how many corners or points.</summary>
+        public int Sides = 5;
+        /// <summary>Star: the inner radius as a fraction of the outer.</summary>
+        public float InnerRadius = 0.5f;
+        public readonly List<ShapeContour> Contours = new();
+        public readonly List<ShapeFill> Fills = new();
+        public readonly List<ShapeStroke> Strokes = new();
+        public float Opacity = 1;
+
+        public ShapeAttachment(string name) : base(name) { }
+
+        // Triangles for up to eight pixel densities; a density within one step of a cached one reuses it, so props drawn
+        // at many sizes in one scene (a crowd, a zoom) are built a few times, not every draw.
+        readonly VectorMesh?[] _meshes = new VectorMesh?[8];
+        readonly float[] _densities = new float[8];
+        readonly int[] _used = new int[8];
+        int _useClock;
+        int _version;
+
+        /// <summary>The triangles for <paramref name="density"/> (screen pixels per shape unit, already stepped), made when missing.</summary>
+        internal VectorMesh MeshFor(float density)
+        {
+            int slot = -1, near = -1;
+            float nearRatio = 1.45f;
+            for (int i = 0; i < _meshes.Length; i++)
+            {
+                if (_meshes[i] != null && _densities[i] == density) { _used[i] = ++_useClock; return _meshes[i]!; }
+                if (_meshes[i] != null)
+                {
+                    float r = MathF.Max(_densities[i] / density, density / _densities[i]);
+                    if (r < nearRatio) { nearRatio = r; near = i; }
+                }
+                if (slot < 0 || _meshes[i] == null && _meshes[slot] != null || (_meshes[slot] != null && _meshes[i] != null && _used[i] < _used[slot])) slot = i;
+            }
+            if (near >= 0) { _used[near] = ++_useClock; return _meshes[near]!; }
+            var m = VectorMesh.Build(this, density);
+            _meshes[slot] = m; _densities[slot] = density; _used[slot] = ++_useClock;
+            return m;
+        }
+
+        /// <summary>Scales everything (a load-time scale): sizes, places, knots, stroke widths, paints, feathers, dashes.</summary>
+        public void Scale(float s)
+        {
+            X *= s; Y *= s; Width *= s; Height *= s; CornerRadius *= s;
+            foreach (var c in Contours) for (int i = 0; i < c.Knots.Length; i++) c.Knots[i] *= s;
+            static void P(Paint p, float s) { p.X0 *= s; p.Y0 *= s; p.X1 *= s; p.Y1 *= s; }
+            foreach (var f in Fills) { f.Feather *= s; P(f.Paint, s); }
+            foreach (var t in Strokes) { t.Width *= s; t.DashOffset *= s; for (int i = 0; i < t.Dashes.Length; i++) t.Dashes[i] *= s; P(t.Paint, s); }
+            Changed();
+        }
+
+        /// <summary>Call after changing the shape's settings: its triangles are made again on the next draw.</summary>
+        public void Changed() { _version++; Array.Clear(_meshes); }
+        internal int Version => _version;
+
+        /// <summary>The outline as contours of knots in the shape's bone space (primitives are made here).</summary>
+        public List<ShapeContour> Outline()
+        {
+            var list = new List<ShapeContour>();
+            switch (Kind)
+            {
+                case ShapeKind.Path: foreach (var c in Contours) list.Add(c); break;
+                case ShapeKind.Rectangle: list.Add(Paths.Rectangle(Width, Height, CornerRadius)); break;
+                case ShapeKind.Ellipse: list.Add(Paths.Ellipse(Width / 2, Height / 2)); break;
+                case ShapeKind.Triangle: list.Add(Paths.Polygon(new[] { 0f, Height / 2, Width / 2, -Height / 2, -Width / 2, -Height / 2 })); break;
+                case ShapeKind.Polygon: list.Add(Paths.Regular(Math.Max(3, Sides), Width / 2, Height / 2, 1)); break;
+                case ShapeKind.Star: list.Add(Paths.Regular(Math.Max(3, Sides), Width / 2, Height / 2, InnerRadius)); break;
+            }
+            if (X == 0 && Y == 0 && Rotation == 0) return list;
+            float r = Rotation * M.DegRad, cos = MathF.Cos(r), sin = MathF.Sin(r);
+            var placed = new List<ShapeContour>(list.Count);
+            foreach (var c in list)
+            {
+                var k = new float[c.Knots.Length];
+                for (int i = 0; i < k.Length; i += 2)
+                {
+                    float x = c.Knots[i], y = c.Knots[i + 1];
+                    k[i] = cos * x - sin * y + X; k[i + 1] = sin * x + cos * y + Y;
+                }
+                placed.Add(new ShapeContour { Closed = c.Closed, Knots = k });
+            }
+            return placed;
+        }
+    }
+
+    /// <summary>Knots for the primitive shapes (centred on 0, 0).</summary>
+    public static class Paths
+    {
+        const float Kappa = 0.5522848f;   // a quarter circle as one cubic
+
+        static void Knot(List<float> k, float ix, float iy, float x, float y, float ox, float oy) { k.Add(ix); k.Add(iy); k.Add(x); k.Add(y); k.Add(ox); k.Add(oy); }
+
+        public static ShapeContour Polygon(float[] points)
+        {
+            var k = new List<float>();
+            for (int i = 0; i < points.Length; i += 2) Knot(k, points[i], points[i + 1], points[i], points[i + 1], points[i], points[i + 1]);
+            return new ShapeContour { Closed = true, Knots = k.ToArray() };
+        }
+
+        public static ShapeContour Ellipse(float rx, float ry)
+        {
+            var k = new List<float>();
+            Knot(k, -rx * Kappa, ry, 0, ry, rx * Kappa, ry);
+            Knot(k, rx, ry * Kappa, rx, 0, rx, -ry * Kappa);
+            Knot(k, rx * Kappa, -ry, 0, -ry, -rx * Kappa, -ry);
+            Knot(k, -rx, -ry * Kappa, -rx, 0, -rx, ry * Kappa);
+            // clockwise in y-up; reversed so every primitive turns the same way (counter-clockwise)
+            return Reverse(new ShapeContour { Closed = true, Knots = k.ToArray() });
+        }
+
+        public static ShapeContour Rectangle(float w, float h, float radius)
+        {
+            float hw = w / 2, hh = h / 2;
+            float r = Math.Clamp(radius, 0, MathF.Min(hw, hh));
+            if (r <= 0) return Polygon(new[] { -hw, -hh, hw, -hh, hw, hh, -hw, hh });
+            var k = new List<float>();
+            float c = r * Kappa;
+            // counter-clockwise from the bottom edge (y-up): each corner is two knots joined by a quarter circle
+            Knot(k, -hw + r - c, -hh, -hw + r, -hh, -hw + r, -hh);
+            Knot(k, hw - r, -hh, hw - r, -hh, hw - r + c, -hh);
+            Knot(k, hw, -hh + r - c, hw, -hh + r, hw, -hh + r);
+            Knot(k, hw, hh - r, hw, hh - r, hw, hh - r + c);
+            Knot(k, hw - r + c, hh, hw - r, hh, hw - r, hh);
+            Knot(k, -hw + r, hh, -hw + r, hh, -hw + r - c, hh);
+            Knot(k, -hw, hh - r + c, -hw, hh - r, -hw, hh - r);
+            Knot(k, -hw, -hh + r, -hw, -hh + r, -hw, -hh + r - c);
+            return new ShapeContour { Closed = true, Knots = k.ToArray() };
+        }
+
+        /// <summary>A regular polygon (inner = 1) or a star (inner = the inner radius as a fraction), first point straight up.</summary>
+        public static ShapeContour Regular(int points, float rx, float ry, float inner)
+        {
+            bool star = inner < 0.999f;
+            int n = star ? points * 2 : points;
+            var p = new float[n * 2];
+            for (int i = 0; i < n; i++)
+            {
+                float a = MathF.PI / 2 + i * MathF.Tau / n;
+                float f = star && i % 2 == 1 ? inner : 1;
+                p[i * 2] = MathF.Cos(a) * rx * f; p[i * 2 + 1] = MathF.Sin(a) * ry * f;
+            }
+            return Polygon(p);
+        }
+
+        public static ShapeContour Reverse(ShapeContour c)
+        {
+            int n = c.Count;
+            var k = new float[c.Knots.Length];
+            for (int i = 0; i < n; i++)
+            {
+                int s = (n - 1 - i) * 6, d = i * 6;
+                k[d] = c.Knots[s + 4]; k[d + 1] = c.Knots[s + 5];       // in handle = the old out handle
+                k[d + 2] = c.Knots[s + 2]; k[d + 3] = c.Knots[s + 3];
+                k[d + 4] = c.Knots[s]; k[d + 5] = c.Knots[s + 1];
+            }
+            return new ShapeContour { Closed = c.Closed, Knots = k };
+        }
+    }
+}

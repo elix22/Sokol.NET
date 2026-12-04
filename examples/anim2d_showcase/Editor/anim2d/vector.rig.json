@@ -1,0 +1,871 @@
+{
+  "format": "anim2d-rig",
+  "version": 1,
+  "minReader": 1,
+  "skeleton": {
+    "fps": 30
+  },
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "blades",
+      "parent": "root",
+      "length": 30,
+      "x": -149.99998,
+      "y": 200,
+      "rotation": 90
+    },
+    {
+      "name": "stem",
+      "parent": "root",
+      "length": 70,
+      "x": 60,
+      "y": 40,
+      "rotation": 90
+    }
+  ],
+  "slots": [
+    {
+      "name": "sky",
+      "bone": "root",
+      "attachment": "sky"
+    },
+    {
+      "name": "panel-clip",
+      "bone": "root",
+      "attachment": "panel-clip"
+    },
+    {
+      "name": "glow",
+      "bone": "root",
+      "attachment": "glow"
+    },
+    {
+      "name": "sun",
+      "bone": "root",
+      "attachment": "sun"
+    },
+    {
+      "name": "hill-back",
+      "bone": "root",
+      "attachment": "hill-back"
+    },
+    {
+      "name": "hill-front",
+      "bone": "root",
+      "attachment": "hill-front"
+    },
+    {
+      "name": "road",
+      "bone": "root",
+      "attachment": "road"
+    },
+    {
+      "name": "tower",
+      "bone": "root",
+      "attachment": "tower"
+    },
+    {
+      "name": "blade",
+      "bone": "blades",
+      "attachment": "blade"
+    },
+    {
+      "name": "hub",
+      "bone": "blades",
+      "attachment": "hub"
+    },
+    {
+      "name": "stalk",
+      "bone": "stem",
+      "attachment": "stalk"
+    },
+    {
+      "name": "petals",
+      "bone": "stem",
+      "attachment": "petals"
+    },
+    {
+      "name": "centre",
+      "bone": "stem",
+      "attachment": "centre"
+    },
+    {
+      "name": "coin",
+      "bone": "root",
+      "attachment": "coin"
+    },
+    {
+      "name": "track",
+      "bone": "root",
+      "attachment": "track"
+    },
+    {
+      "name": "progress",
+      "bone": "root",
+      "attachment": "progress"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "sky": {
+          "sky": {
+            "type": "shape",
+            "kind": "rectangle",
+            "x": 7.86805E-06,
+            "y": 180,
+            "width": 640,
+            "height": 360,
+            "cornerRadius": 26,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "linear",
+                  "from": [
+                    0,
+                    180
+                  ],
+                  "to": [
+                    0,
+                    -180
+                  ],
+                  "stops": [
+                    {
+                      "at": 0,
+                      "color": "22306e"
+                    },
+                    {
+                      "at": 0.55,
+                      "color": "7a5aa8"
+                    },
+                    {
+                      "at": 1,
+                      "color": "f4a35f"
+                    }
+                  ]
+                }
+              }
+            ],
+            "strokes": [
+              {
+                "width": 3,
+                "paint": {
+                  "kind": "solid",
+                  "color": "5a649c"
+                }
+              }
+            ]
+          }
+        },
+        "panel-clip": {
+          "panel-clip": {
+            "type": "clip",
+            "end": "progress",
+            "vertexCount": 28,
+            "vertices": [
+              292.26666,
+              0,
+              299.44458,
+              0.8859285,
+              306.13333,
+              3.4833395,
+              311.8771,
+              7.615224,
+              316.28442,
+              13,
+              319.05502,
+              19.270704,
+              320,
+              26,
+              320,
+              334,
+              319.05502,
+              340.7293,
+              316.28442,
+              347,
+              311.87714,
+              352.38477,
+              306.13336,
+              356.51666,
+              299.4446,
+              359.11407,
+              292.2667,
+              360,
+              -292.26663,
+              360,
+              -299.44455,
+              359.11407,
+              -306.1333,
+              356.51666,
+              -311.87708,
+              352.38477,
+              -316.28442,
+              347,
+              -319.05502,
+              340.7293,
+              -320,
+              334,
+              -320,
+              26,
+              -319.05502,
+              19.270704,
+              -316.28442,
+              13,
+              -311.8771,
+              7.615224,
+              -306.13333,
+              3.4833395,
+              -299.44458,
+              0.8859285,
+              -292.26666,
+              0
+            ]
+          }
+        },
+        "glow": {
+          "glow": {
+            "type": "shape",
+            "kind": "ellipse",
+            "x": 170.00002,
+            "y": 270,
+            "width": 120,
+            "height": 120,
+            "fills": [
+              {
+                "feather": 40,
+                "paint": {
+                  "kind": "solid",
+                  "color": "ffd36b",
+                  "opacity": 0.45
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "sun": {
+          "sun": {
+            "type": "shape",
+            "kind": "ellipse",
+            "x": 170.00002,
+            "y": 270,
+            "width": 86,
+            "height": 86,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "radial",
+                  "from": [
+                    -12,
+                    12
+                  ],
+                  "to": [
+                    43,
+                    0
+                  ],
+                  "stops": [
+                    {
+                      "at": 0,
+                      "color": "fffbe0"
+                    },
+                    {
+                      "at": 0.6,
+                      "color": "ffd36b"
+                    },
+                    {
+                      "at": 1,
+                      "color": "ff9f43"
+                    }
+                  ]
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "hill-back": {
+          "hill-back": {
+            "type": "shape",
+            "kind": "path",
+            "contours": [
+              {
+                "knots": [
+                  -320,
+                  20,
+                  -320,
+                  20,
+                  -320,
+                  20,
+                  -320,
+                  180,
+                  -320,
+                  180,
+                  -230,
+                  220,
+                  -120,
+                  170,
+                  0,
+                  170,
+                  120,
+                  170,
+                  230,
+                  90,
+                  320,
+                  60,
+                  320,
+                  60,
+                  320,
+                  20,
+                  320,
+                  20,
+                  320,
+                  20
+                ]
+              }
+            ],
+            "fills": [
+              {
+                "paint": {
+                  "kind": "linear",
+                  "from": [
+                    0,
+                    170
+                  ],
+                  "to": [
+                    0,
+                    20
+                  ],
+                  "stops": [
+                    {
+                      "at": 0,
+                      "color": "4d9a63"
+                    },
+                    {
+                      "at": 1,
+                      "color": "2c5e3e"
+                    }
+                  ]
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "hill-front": {
+          "hill-front": {
+            "type": "shape",
+            "kind": "path",
+            "contours": [
+              {
+                "knots": [
+                  -330,
+                  -30,
+                  -330,
+                  -30,
+                  -330,
+                  -30,
+                  -330,
+                  70,
+                  -330,
+                  70,
+                  -240,
+                  110,
+                  -120,
+                  90,
+                  0,
+                  90,
+                  120,
+                  90,
+                  240,
+                  40,
+                  330,
+                  10,
+                  330,
+                  10,
+                  330,
+                  -30,
+                  330,
+                  -30,
+                  330,
+                  -30
+                ]
+              }
+            ],
+            "fills": [
+              {
+                "paint": {
+                  "kind": "linear",
+                  "from": [
+                    0,
+                    90
+                  ],
+                  "to": [
+                    0,
+                    -30
+                  ],
+                  "stops": [
+                    {
+                      "at": 0,
+                      "color": "6fc27c"
+                    },
+                    {
+                      "at": 1,
+                      "color": "3d7d4e"
+                    }
+                  ]
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "road": {
+          "road": {
+            "type": "shape",
+            "kind": "path",
+            "contours": [
+              {
+                "closed": false,
+                "knots": [
+                  -270,
+                  22,
+                  -270,
+                  22,
+                  -200,
+                  40,
+                  -40,
+                  58,
+                  30,
+                  58,
+                  120,
+                  58,
+                  280,
+                  18,
+                  230,
+                  26,
+                  280,
+                  18
+                ]
+              }
+            ],
+            "fills": [],
+            "strokes": [
+              {
+                "width": 6,
+                "cap": "round",
+                "dashes": [
+                  14,
+                  11
+                ],
+                "paint": {
+                  "kind": "solid",
+                  "color": "f6ecd2"
+                }
+              }
+            ]
+          }
+        },
+        "tower": {
+          "tower": {
+            "type": "shape",
+            "kind": "path",
+            "x": -150,
+            "y": 150,
+            "contours": [
+              {
+                "knots": [
+                  -14,
+                  -60,
+                  -14,
+                  -60,
+                  -14,
+                  -60,
+                  14,
+                  -60,
+                  14,
+                  -60,
+                  14,
+                  -60,
+                  7,
+                  50,
+                  7,
+                  50,
+                  7,
+                  50,
+                  -7,
+                  50,
+                  -7,
+                  50,
+                  -7,
+                  50
+                ]
+              }
+            ],
+            "fills": [
+              {
+                "paint": {
+                  "kind": "linear",
+                  "from": [
+                    0,
+                    50
+                  ],
+                  "to": [
+                    0,
+                    -60
+                  ],
+                  "stops": [
+                    {
+                      "at": 0,
+                      "color": "f3f0ea"
+                    },
+                    {
+                      "at": 1,
+                      "color": "bdb6ab"
+                    }
+                  ]
+                }
+              }
+            ],
+            "strokes": [
+              {
+                "width": 2,
+                "join": "round",
+                "paint": {
+                  "kind": "solid",
+                  "color": "6b5f55"
+                }
+              }
+            ]
+          }
+        },
+        "blade": {
+          "blade": {
+            "type": "shape",
+            "kind": "star",
+            "width": 120,
+            "height": 120,
+            "sides": 4,
+            "innerRadius": 0.16,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "solid",
+                  "color": "fdfaf2"
+                }
+              }
+            ],
+            "strokes": [
+              {
+                "width": 2.5,
+                "join": "round",
+                "paint": {
+                  "kind": "solid",
+                  "color": "6b5f55"
+                }
+              }
+            ]
+          }
+        },
+        "hub": {
+          "hub": {
+            "type": "shape",
+            "kind": "ellipse",
+            "width": 14,
+            "height": 14,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "solid",
+                  "color": "e07a5f"
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "stalk": {
+          "stalk": {
+            "type": "shape",
+            "kind": "rectangle",
+            "x": 35,
+            "y": -3.059797E-06,
+            "width": 70,
+            "height": 5,
+            "cornerRadius": 2.5,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "solid",
+                  "color": "2f6b3b"
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "petals": {
+          "petals": {
+            "type": "shape",
+            "kind": "star",
+            "x": 78,
+            "y": -6.8189765E-06,
+            "width": 46,
+            "height": 46,
+            "sides": 7,
+            "innerRadius": 0.55,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "radial",
+                  "from": [
+                    0,
+                    0
+                  ],
+                  "to": [
+                    23,
+                    0
+                  ],
+                  "stops": [
+                    {
+                      "at": 0,
+                      "color": "ffe9f3"
+                    },
+                    {
+                      "at": 1,
+                      "color": "ff7eb6"
+                    }
+                  ]
+                }
+              }
+            ],
+            "strokes": [
+              {
+                "width": 2,
+                "join": "round",
+                "paint": {
+                  "kind": "solid",
+                  "color": "b23a74"
+                }
+              }
+            ]
+          }
+        },
+        "centre": {
+          "centre": {
+            "type": "shape",
+            "kind": "ellipse",
+            "x": 78,
+            "y": -6.8189765E-06,
+            "width": 14,
+            "height": 14,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "solid",
+                  "color": "ffc93c"
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "coin": {
+          "coin": {
+            "type": "shape",
+            "kind": "path",
+            "x": 250,
+            "y": 150,
+            "contours": [
+              {
+                "knots": [
+                  -26,
+                  14.359,
+                  -26,
+                  0,
+                  -26,
+                  -14.359,
+                  -14.359,
+                  -26,
+                  0,
+                  -26,
+                  14.359,
+                  -26,
+                  26,
+                  -14.359,
+                  26,
+                  0,
+                  26,
+                  14.359,
+                  14.359,
+                  26,
+                  0,
+                  26,
+                  -14.359,
+                  26
+                ]
+              },
+              {
+                "knots": [
+                  -12,
+                  6.627,
+                  -12,
+                  0,
+                  -12,
+                  -6.627,
+                  -6.627,
+                  -12,
+                  0,
+                  -12,
+                  6.627,
+                  -12,
+                  12,
+                  -6.627,
+                  12,
+                  0,
+                  12,
+                  6.627,
+                  6.627,
+                  12,
+                  0,
+                  12,
+                  -6.627,
+                  12
+                ]
+              }
+            ],
+            "fills": [
+              {
+                "rule": "evenOdd",
+                "paint": {
+                  "kind": "linear",
+                  "from": [
+                    -26,
+                    26
+                  ],
+                  "to": [
+                    26,
+                    -26
+                  ],
+                  "stops": [
+                    {
+                      "at": 0,
+                      "color": "ffe27a"
+                    },
+                    {
+                      "at": 1,
+                      "color": "d99a1e"
+                    }
+                  ]
+                }
+              }
+            ],
+            "strokes": [
+              {
+                "width": 2,
+                "paint": {
+                  "kind": "solid",
+                  "color": "8a5a00"
+                }
+              }
+            ]
+          }
+        },
+        "track": {
+          "track": {
+            "type": "shape",
+            "kind": "ellipse",
+            "x": -254.99998,
+            "y": 300,
+            "width": 56,
+            "height": 56,
+            "fills": [],
+            "strokes": [
+              {
+                "width": 8,
+                "paint": {
+                  "kind": "solid",
+                  "color": "ffffff",
+                  "opacity": 0.18
+                }
+              }
+            ]
+          }
+        },
+        "progress": {
+          "progress": {
+            "type": "shape",
+            "kind": "ellipse",
+            "x": -254.99998,
+            "y": 300,
+            "width": 56,
+            "height": 56,
+            "fills": [],
+            "strokes": [
+              {
+                "width": 8,
+                "cap": "round",
+                "trimEnd": 0.7,
+                "paint": {
+                  "kind": "solid",
+                  "color": "7cf0c6"
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "events": [],
+  "animations": [
+    {
+      "name": "spin",
+      "bones": {
+        "blades": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": 0
+            },
+            {
+              "time": 0.33,
+              "value": -120
+            },
+            {
+              "time": 0.66,
+              "value": -240
+            },
+            {
+              "time": 1,
+              "value": -360
+            }
+          ]
+        },
+        "stem": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": 0
+            },
+            {
+              "time": 0.25,
+              "value": 8
+            },
+            {
+              "time": 0.75,
+              "value": -8
+            },
+            {
+              "time": 1,
+              "value": 0
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

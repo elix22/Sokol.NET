@@ -50,6 +50,14 @@ namespace Anim2D
 
         public void Clear() { VertexCount = 0; IndexCount = 0; ClippedTriangles = 0; _runs.Clear(); }
 
+        /// <summary>
+        /// Screen pixels per world unit where the list is drawn (the renderer sets it from its view): vector shapes size their
+        /// curve detail and one-pixel smooth edge by it.
+        /// </summary>
+        public float PixelsPerUnit = 1;
+        uint[] _vpacked = new uint[128], _dpacked = new uint[128];
+        float[] _inter = new float[1024], _world2 = new float[256], _uv2 = new float[256];
+
         /// <summary>Triangles that came out of clipping since the last <see cref="Clear"/>.</summary>
         public int ClippedTriangles { get; private set; }
 
@@ -61,6 +69,8 @@ namespace Anim2D
 
         readonly TriangleClipper _clipper = new();
         float[] _clipPoly = new float[64];
+        readonly List<float[]> _clipSaves = new();
+        int _nestDepth;
 
         void AddTinted(SkeletonInstance nested, Rgba tint)
         {
@@ -85,6 +95,7 @@ namespace Anim2D
                     if (_clipPoly.Length < clip.VertexCount * 2) _clipPoly = new float[clip.VertexCount * 2];
                     clip.ComputeWorldVertices(slot, _clipPoly);
                     _clipper.Begin(_clipPoly, clip.VertexCount, clip.Inverse);
+                    _clipStamp = Stamp(_clipPoly.AsSpan(0, clip.VertexCount * 2), clip.Inverse);
                     clipVerts = clip.VertexCount;
                     clipInverse = clip.Inverse;
                     clipping = true;
@@ -137,15 +148,38 @@ namespace Anim2D
                         indices = m.Triangles;
                         break;
                     }
+                    case ShapeAttachment shape:
+                    {
+                        var tint = skeleton.Color * slot.Color;
+                        if (tint.A > 0) AddShape(shape, slot.Bone, tint, slot, clipping);
+                        if (clipping && clipEnd != null && slot.Data == clipEnd) { clipping = false; _clipper.End(); }
+                        continue;
+                    }
                     case NestedSkeletonAttachment when slot.Nested != null || (slot.Repeating && slot.Repeats.Count > 0):
                     {
                         // Drawn in place, tinted by this skeleton and slot. A clip range of this skeleton does not cut it.
-                        float[]? clipCopy = clipping ? (float[])_clipPoly.Clone() : null;
-                        if (clipping) _clipper.End();
+                        // The clip outline is kept in a reused buffer (one per nesting depth) while the part draws.
+                        float[]? saved = null;
+                        if (clipping)
+                        {
+                            while (_clipSaves.Count <= _nestDepth) _clipSaves.Add(new float[64]);
+                            if (_clipSaves[_nestDepth].Length < _clipPoly.Length) _clipSaves[_nestDepth] = new float[_clipPoly.Length];
+                            saved = _clipSaves[_nestDepth];
+                            Array.Copy(_clipPoly, saved, _clipPoly.Length);
+                            _clipper.End();
+                        }
+                        _nestDepth++;
                         var tint = skeleton.Color * slot.Color;
                         if (slot.Repeating) foreach (var p in slot.Repeats) AddTinted(p.Skeleton, tint);
                         else AddTinted(slot.Nested!, tint);
-                        if (clipCopy != null) { _clipPoly = clipCopy; _clipper.Begin(_clipPoly, clipVerts, clipInverse); }
+                        _nestDepth--;
+                        if (saved != null)
+                        {
+                            if (_clipPoly.Length < clipVerts * 2) _clipPoly = new float[saved.Length];
+                            Array.Copy(saved, _clipPoly, clipVerts * 2);
+                            _clipper.Begin(_clipPoly, clipVerts, clipInverse);
+                            _clipStamp = Stamp(_clipPoly.AsSpan(0, clipVerts * 2), clipInverse);
+                        }
                         if (clipping && clipEnd != null && slot.Data == clipEnd) { clipping = false; _clipper.End(); }
                         continue;
                     }
@@ -182,6 +216,183 @@ namespace Anim2D
                 if (clipping && clipEnd != null && slot.Data == clipEnd) { clipping = false; _clipper.End(); }
             }
             _clipper.End();
+        }
+
+        /// <summary>A vector shape: its cached triangles (made again when the pixel density changes much) moved by the bone and tinted.</summary>
+        int _clipStamp;
+
+        static int Stamp(ReadOnlySpan<float> poly, bool inverse)
+        {
+            var h = new HashCode();
+            foreach (var f in poly) h.Add(f);
+            h.Add(inverse);
+            return h.ToHashCode();
+        }
+
+        /// <summary>What a slot's shape drew last frame, and what it depended on.</summary>
+        sealed class ShapeDrawn
+        {
+            public VectorMesh? Mesh;
+            public float A, B, C, D, X, Y;
+            public uint Tint;
+            public int Stamp, Blend, Clipped;
+            public DrawVertex[] V = Array.Empty<DrawVertex>();
+            public ushort[] I = Array.Empty<ushort>();
+            public int VCount, ICount;
+        }
+
+        /// <summary>
+        /// A shape whose mesh, bone, tint, blend and clip are as last frame produces the same vertices: they are copied as
+        /// they are (a prop that does not move costs a block copy). Otherwise it is drawn and the result kept.
+        /// </summary>
+        void AddShape(ShapeAttachment shape, Bone bone, Rgba tint, SkeletonSlot slot, bool clipping)
+        {
+            float boneScale = MathF.Sqrt(MathF.Abs(bone.A * bone.D - bone.B * bone.C));
+            float density = MathF.Pow(2, MathF.Round(MathF.Log2(MathF.Max(boneScale * PixelsPerUnit, 1e-4f)) * 2) / 2);
+            var mesh = shape.MeshFor(density);
+            var d = slot.ShapeDrawn as ShapeDrawn ?? (ShapeDrawn)(slot.ShapeDrawn = new ShapeDrawn());
+            uint tintKey = tint.Pack();
+            int stamp = clipping ? _clipStamp : 0, blendKey = (int)slot.Data.Blend;
+            if (d.Mesh == mesh && d.A == bone.A && d.B == bone.B && d.C == bone.C && d.D == bone.D && d.X == bone.WorldX && d.Y == bone.WorldY
+                && d.Tint == tintKey && d.Stamp == stamp && d.Blend == blendKey)
+            {
+                Replay(d, slot);
+                return;
+            }
+            int v0 = VertexCount, i0 = IndexCount, runs0 = _runs.Count, clipped0 = ClippedTriangles;
+            AddShapeNow(shape, bone, tint, slot, clipping);
+            // Keep it, when it went into one run (a shape split over several runs is drawn each time).
+            int newRuns = _runs.Count - runs0;
+            d.Mesh = null;
+            if (VertexCount == v0 || newRuns > 1 || (newRuns == 1 && _runs[^1].VertexStart != v0)) return;
+            int runStart = _runs[^1].VertexStart;
+            d.VCount = VertexCount - v0; d.ICount = IndexCount - i0;
+            if (d.V.Length < d.VCount) d.V = new DrawVertex[d.VCount];
+            if (d.I.Length < d.ICount) d.I = new ushort[d.ICount];
+            Array.Copy(_vertices, v0, d.V, 0, d.VCount);
+            int shift = v0 - runStart;
+            for (int i = 0; i < d.ICount; i++) d.I[i] = (ushort)(_indices[i0 + i] - shift);
+            d.Mesh = mesh; d.A = bone.A; d.B = bone.B; d.C = bone.C; d.D = bone.D; d.X = bone.WorldX; d.Y = bone.WorldY;
+            d.Tint = tintKey; d.Stamp = stamp; d.Blend = blendKey; d.Clipped = ClippedTriangles - clipped0;
+        }
+
+        void Replay(ShapeDrawn d, SkeletonSlot slot)
+        {
+            var blend = slot.Data.Blend switch { SlotBlend.Multiply => BlendState.Multiply, SlotBlend.Screen => BlendState.Screen, _ => BlendState.Normal };
+            int runIndex = _runs.Count - 1;
+            if (runIndex < 0 || _runs[runIndex].Page != GradientRamps.Page || _runs[runIndex].Blend != blend
+                || _runs[runIndex].VertexCount + d.VCount > MaxVerticesPerRun)
+            {
+                _runs.Add(new DrawRun { Page = GradientRamps.Page, Blend = blend, VertexStart = VertexCount, IndexStart = IndexCount });
+                runIndex++;
+            }
+            var run = _runs[runIndex];
+            EnsureCapacity(VertexCount + d.VCount, IndexCount + d.ICount);
+            Array.Copy(d.V, 0, _vertices, VertexCount, d.VCount);
+            int baseIndex = run.VertexCount;
+            for (int i = 0; i < d.ICount; i++) _indices[IndexCount + i] = (ushort)(baseIndex + d.I[i]);
+            VertexCount += d.VCount; IndexCount += d.ICount;
+            run.VertexCount += d.VCount; run.IndexCount += d.ICount;
+            _runs[runIndex] = run;
+            ClippedTriangles += d.Clipped;
+        }
+
+        void AddShapeNow(ShapeAttachment shape, Bone bone, Rgba tint, SkeletonSlot slot, bool clipping)
+        {
+            float boneScale = MathF.Sqrt(MathF.Abs(bone.A * bone.D - bone.B * bone.C));
+            float ppu = MathF.Max(boneScale * PixelsPerUnit, 1e-4f);
+            // one cache per density step of half an octave (a step's smooth edge stays within 0.7 .. 1 pixel)
+            float bucket = MathF.Pow(2, MathF.Round(MathF.Log2(ppu) * 2) / 2);
+            var mesh = shape.MeshFor(bucket);
+            int n = mesh.VertexCount;
+            if (n == 0) return;
+            if (_world.Length < n * 2) Array.Resize(ref _world, n * 2);
+            if (_uvs.Length < n * 2) Array.Resize(ref _uvs, n * 2);
+            if (_vpacked.Length < n) { Array.Resize(ref _vpacked, n); Array.Resize(ref _dpacked, n); }
+            bool additive = slot.Data.Blend == SlotBlend.Additive;
+            bool plain = tint.R == 1 && tint.G == 1 && tint.B == 1 && tint.A == 1 && !additive;
+            var positions = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(mesh.Positions);
+            float A = bone.A, B = bone.B, C = bone.C, D = bone.D, wx = bone.WorldX, wy = bone.WorldY;
+            for (int i = 0; i < n * 2; i += 2)
+            {
+                float x = positions[i], y = positions[i + 1];
+                _world[i] = A * x + B * y + wx;
+                _world[i + 1] = C * x + D * y + wy;
+            }
+            System.Runtime.InteropServices.CollectionsMarshal.AsSpan(mesh.Uvs).CopyTo(_uvs);
+            if (plain)
+            {
+                // untinted (the usual case): the colours packed when the shape was built are copied as they are
+                mesh.PackedLights.CopyTo(_vpacked, 0);
+                mesh.PackedDarks.CopyTo(_dpacked, 0);
+            }
+            else
+                for (int i = 0; i < n; i++)
+                {
+                    _vpacked[i] = (mesh.Colors[i] * tint).Pack();
+                    var dk = mesh.Darks[i];
+                    if (additive && dk.A == 1f) dk.A = 0f;        // (a radial gradient keeps its own mark and draws normally)
+                    _dpacked[i] = dk.Pack();
+                }
+            var blend = slot.Data.Blend switch { SlotBlend.Multiply => BlendState.Multiply, SlotBlend.Screen => BlendState.Screen, _ => BlendState.Normal };
+            var indices = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(mesh.Indices);
+            if (!clipping)
+            {
+                AddTriangles(GradientRamps.Page, blend, _world.AsSpan(0, n * 2), _uvs.AsSpan(0, n * 2), indices, _vpacked.AsSpan(0, n), _dpacked.AsSpan(0, n));
+                return;
+            }
+            // Clipped: the clipper carries two numbers per vertex, so it runs three times on the same triangles (texture
+            // coordinates, then red / green, then blue / alpha) and the colours come out exactly interpolated.
+            // A shape wholly inside the clip (or wholly cut away) needs no clipping: the usual case for most of a scene.
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+            for (int i = 0; i < n; i++) { float x = _world[i * 2], y = _world[i * 2 + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+            if (_clipper.Drops(x0, y0, x1, y1)) return;
+            if (_clipper.Keeps(x0, y0, x1, y1))
+            {
+                AddTriangles(GradientRamps.Page, blend, _world.AsSpan(0, n * 2), _uvs.AsSpan(0, n * 2), indices, _vpacked.AsSpan(0, n), _dpacked.AsSpan(0, n));
+                return;
+            }
+            // Clipped in one pass with everything a vertex carries: x, y, u, v, light r g b a, dark r a.
+            const int stride = 10;
+            if (_inter.Length < n * stride) Array.Resize(ref _inter, n * stride);
+            for (int i = 0; i < n; i++)
+            {
+                var c = mesh.Colors[i] * tint;
+                var dk = mesh.Darks[i];
+                if (additive && dk.A == 1f) dk.A = 0f;
+                int o = i * stride;
+                _inter[o] = _world[i * 2]; _inter[o + 1] = _world[i * 2 + 1]; _inter[o + 2] = _uvs[i * 2]; _inter[o + 3] = _uvs[i * 2 + 1];
+                _inter[o + 4] = c.R; _inter[o + 5] = c.G; _inter[o + 6] = c.B; _inter[o + 7] = c.A; _inter[o + 8] = dk.R; _inter[o + 9] = dk.A;
+            }
+            // In chunks of triangles: the clipper gives each piece its own corners, so a big shape could outgrow one run.
+            const int chunk = 3 * 4096;
+            for (int from = 0; from < indices.Length; from += chunk)
+            {
+                _clipper.ClipInterleaved(_inter.AsSpan(0, n * stride), stride, indices.Slice(from, Math.Min(chunk, indices.Length - from)));
+                var outV = _clipper.InterleavedVertices;
+                int m = outV.Length / stride;
+                if (m == 0) continue;
+                if (_world2.Length < m * 2) { Array.Resize(ref _world2, m * 2); Array.Resize(ref _uv2, m * 2); }
+                if (_vpacked.Length < m) { Array.Resize(ref _vpacked, m); Array.Resize(ref _dpacked, m); }
+                for (int i = 0; i < m; i++)
+                {
+                    int o = i * stride;
+                    _world2[i * 2] = outV[o]; _world2[i * 2 + 1] = outV[o + 1]; _uv2[i * 2] = outV[o + 2]; _uv2[i * 2 + 1] = outV[o + 3];
+                    _vpacked[i] = new Rgba(outV[o + 4], outV[o + 5], outV[o + 6], outV[o + 7]).Pack();
+                    _dpacked[i] = new Rgba(outV[o + 8], 0, 0, outV[o + 9]).Pack();
+                }
+                AddTriangles(GradientRamps.Page, blend, _world2.AsSpan(0, m * 2), _uv2.AsSpan(0, m * 2), _clipper.Indices, _vpacked.AsSpan(0, m), _dpacked.AsSpan(0, m));
+                ClippedTriangles += _clipper.Indices.Length / 3;
+            }
+        }
+
+        /// <summary>Appends triangles with a light and a dark colour per vertex (packed).</summary>
+        public void AddTriangles(TexturePage? page, BlendState blend, ReadOnlySpan<float> positions, ReadOnlySpan<float> uvs,
+                                 ReadOnlySpan<ushort> indices, ReadOnlySpan<uint> lights, ReadOnlySpan<uint> darks)
+        {
+            int start = VertexCount;
+            AddTriangles(page, blend, positions, uvs, indices, 0u, 0u);
+            for (int i = 0; i < lights.Length && start + i < VertexCount; i++) { _vertices[start + i].Light = lights[i]; _vertices[start + i].Dark = darks[i]; }
         }
 
         /// <summary>Appends triangles (positions and uvs as x, y pairs) with one colour pair.</summary>

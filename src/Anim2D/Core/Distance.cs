@@ -151,6 +151,7 @@ namespace Anim2D
                             else for (int i = 0; i + 2 < p.Vertices.Length; i += 3) { p.Vertices[i] *= s; p.Vertices[i + 1] *= s; }
                             break;
                         case PointAttachment pt: pt.X *= s; pt.Y *= s; break;
+                        case ShapeAttachment sh: sh.Scale(s); break;
                         case NestedSkeletonAttachment ns: ns.X *= s; ns.Y *= s; ns.ScaleX *= s; ns.ScaleY *= s; break;
                     }
                 }

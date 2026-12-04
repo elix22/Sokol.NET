@@ -149,6 +149,9 @@ namespace Anim2D.Render
             _inBatch = true;
             _viewProj = viewProjection;
             _list.Clear();
+            // Screen pixels per world unit, for vector shapes' curve detail and smooth edges (x axis of the view).
+            float sx = MathF.Sqrt(viewProjection.M11 * viewProjection.M11 + viewProjection.M12 * viewProjection.M12);
+            _list.PixelsPerUnit = MathF.Max(sx * SApp.sapp_widthf() * 0.5f, 1e-3f);
             if (_grow)
             {
                 _grow = false;
@@ -174,6 +177,12 @@ namespace Anim2D.Render
             _inBatch = false;
             LastDrawCalls = 0;
             if (_list.IndexCount == 0) return;
+            // The gradient ramps of vector shapes: uploaded again when a new gradient was made.
+            if (PageTextures.RampVersion != GradientRamps.Version)
+            {
+                PageTextures.LoadRgba8(GradientRamps.Page, GradientRamps.Pixels, GradientRamps.Width, GradientRamps.Height, premultiplied: true);
+                PageTextures.RampVersion = GradientRamps.Version;
+            }
 
             int vbytes = _list.VertexCount * sizeof(DrawVertex), ibytes = _list.IndexCount * sizeof(ushort);
             if (sg_query_buffer_will_overflow(_vbuf, (nuint)vbytes) || sg_query_buffer_will_overflow(_ibuf, (nuint)ibytes))
@@ -277,6 +286,8 @@ namespace Anim2D.Render
         }
 
         static readonly Dictionary<uint, sg_image> _images = new();
+        /// <summary>The version of <see cref="GradientRamps"/> on the GPU (shared by every renderer of the app).</summary>
+        internal static int RampVersion;
 
         public static void Unload(TexturePage page)
         {

@@ -216,21 +216,65 @@ namespace Anim2D
         readonly List<ushort> _outIdx = new();
         float[] _a = new float[64], _b = new float[64];
 
-        public bool Active => _pieces.Count > 0;
+        public bool Active => _active && _pieces.Count > 0;
 
+        // The clip outline itself (counter-clockwise), for the fast paths: whole triangles inside pass untouched, and a
+        // convex outline cuts a crossing triangle once against all its edges (no fragments from the ear-clipped pieces).
+        readonly List<Vector2> _outline = new();
+        bool _convex, _inverse, _hasInner;
+        float _ox0, _oy0, _ox1, _oy1;
+        // A convex outline's inner box: a triangle within it is kept with four comparisons (most of a big shape).
+        float _ix0, _iy0, _ix1, _iy1;
         // Scratch reused from clip to clip, so clipping every frame allocates nothing once warmed up.
         readonly List<Vector2> _pts = new(), _work = new();
         readonly List<(Vector2 a, Vector2 b, Vector2 c)> _tris = new();
         readonly List<float[]> _spare = new();
 
+        // The last outline clipped to: when the next Begin gets the same one (a clip that did not move), its pieces are kept.
+        float[] _lastPoly = new float[64];
+        int _lastCount = -1;
+        bool _lastInverse, _active;
+
         public void Begin(ReadOnlySpan<float> polygon, int count, bool inverse = false)
         {
-            End();
+            if (count >= 3 && count == _lastCount && inverse == _lastInverse && polygon.Slice(0, count * 2).SequenceEqual(_lastPoly.AsSpan(0, count * 2)))
+            {
+                _active = true;
+                return;
+            }
+            _active = false;
+            _spare.AddRange(_pieces); _pieces.Clear(); _outline.Clear();
+            _lastCount = -1;
             if (count < 3) return;
+            if (_lastPoly.Length < count * 2) _lastPoly = new float[count * 2];
+            polygon.Slice(0, count * 2).CopyTo(_lastPoly);
+            _lastCount = count; _lastInverse = inverse; _active = true;
             var pts = _pts;
             pts.Clear();
             for (int i = 0; i < count; i++) pts.Add(new Vector2(polygon[i * 2], polygon[i * 2 + 1]));
             if (SignedArea(pts) < 0) pts.Reverse();
+            _outline.Clear(); _outline.AddRange(pts);
+            _inverse = inverse;
+            _convex = IsConvex(_outline);
+            _ox0 = _oy0 = float.MaxValue; _ox1 = _oy1 = float.MinValue;
+            foreach (var q in _outline) { _ox0 = MathF.Min(_ox0, q.X); _oy0 = MathF.Min(_oy0, q.Y); _ox1 = MathF.Max(_ox1, q.X); _oy1 = MathF.Max(_oy1, q.Y); }
+            _hasInner = false;
+            if (_convex)
+            {
+                // shrink the bounding box towards its centre until its corners are inside (a few halvings)
+                float cx = (_ox0 + _ox1) / 2, cy = (_oy0 + _oy1) / 2, lo = 0, hi = 1;
+                for (int k = 0; k < 10; k++)
+                {
+                    float t = (lo + hi) / 2;
+                    float x0 = cx + (_ox0 - cx) * t, x1 = cx + (_ox1 - cx) * t, y0 = cy + (_oy0 - cy) * t, y1 = cy + (_oy1 - cy) * t;
+                    if (InOutline(x0, y0) && InOutline(x1, y0) && InOutline(x1, y1) && InOutline(x0, y1)) lo = t; else hi = t;
+                }
+                if (lo > 0.05f)
+                {
+                    _hasInner = true;
+                    _ix0 = cx + (_ox0 - cx) * lo; _ix1 = cx + (_ox1 - cx) * lo; _iy0 = cy + (_oy0 - cy) * lo; _iy1 = cy + (_oy1 - cy) * lo;
+                }
+            }
             if (inverse) pts = Outside(pts);
             EarClip(pts, _tris, _work);
             foreach (var tri in _tris)
@@ -270,7 +314,59 @@ namespace Anim2D
             return o;
         }
 
-        public void End() { _spare.AddRange(_pieces); _pieces.Clear(); }
+        /// <summary>Stops clipping (the outline's pieces are kept for a Begin with the same outline).</summary>
+        public void End() { _active = false; }
+
+        static bool IsConvex(List<Vector2> p)
+        {
+            for (int i = 0; i < p.Count; i++)
+            {
+                var a = p[i]; var b = p[(i + 1) % p.Count]; var c = p[(i + 2) % p.Count];
+                if ((b.X - a.X) * (c.Y - b.Y) - (b.Y - a.Y) * (c.X - b.X) < -1e-6f) return false;
+            }
+            return true;
+        }
+
+        /// <summary>Whether a point is inside the clip outline (not its inverse).</summary>
+        bool InOutline(float x, float y)
+        {
+            if (x < _ox0 || x > _ox1 || y < _oy0 || y > _oy1) return false;
+            if (_convex)
+            {
+                for (int i = 0; i < _outline.Count; i++)
+                {
+                    var a = _outline[i]; var b = _outline[(i + 1) % _outline.Count];
+                    if ((b.X - a.X) * (y - a.Y) - (b.Y - a.Y) * (x - a.X) < 0) return false;
+                }
+                return true;
+            }
+            bool inside = false;
+            for (int i = 0, j = _outline.Count - 1; i < _outline.Count; j = i++)
+            {
+                var a = _outline[i]; var b = _outline[j];
+                if ((a.Y > y) != (b.Y > y) && x < (b.X - a.X) * (y - a.Y) / (b.Y - a.Y) + a.X) inside = !inside;
+            }
+            return inside;
+        }
+
+        bool BoxApart(float x0, float y0, float x1, float y1) => x1 < _ox0 || x0 > _ox1 || y1 < _oy0 || y0 > _oy1;
+        bool BoxInside(float x0, float y0, float x1, float y1) => _convex && InOutline(x0, y0) && InOutline(x1, y0) && InOutline(x1, y1) && InOutline(x0, y1);
+
+        /// <summary>True when everything in the box is kept as it is (no clipping needed).</summary>
+        public bool Keeps(float x0, float y0, float x1, float y1) => _active && _outline.Count > 0 && (_inverse ? BoxApart(x0, y0, x1, y1) : BoxInside(x0, y0, x1, y1));
+        /// <summary>True when everything in the box is cut away.</summary>
+        public bool Drops(float x0, float y0, float x1, float y1) => _active && _outline.Count > 0 && (_inverse ? BoxInside(x0, y0, x1, y1) : BoxApart(x0, y0, x1, y1));
+
+        void Emit(int n)
+        {
+            int baseIndex = _outPos.Count / 2;
+            for (int k = 0; k < n; k++)
+            {
+                _outPos.Add(_a[k * 4]); _outPos.Add(_a[k * 4 + 1]);
+                _outUv.Add(_a[k * 4 + 2]); _outUv.Add(_a[k * 4 + 3]);
+            }
+            for (int k = 1; k < n - 1; k++) { _outIdx.Add((ushort)baseIndex); _outIdx.Add((ushort)(baseIndex + k)); _outIdx.Add((ushort)(baseIndex + k + 1)); }
+        }
 
         public ReadOnlySpan<float> Positions => CollectionsMarshal.AsSpan(_outPos);
         public ReadOnlySpan<float> Uvs => CollectionsMarshal.AsSpan(_outUv);
@@ -282,6 +378,33 @@ namespace Anim2D
             _outPos.Clear(); _outUv.Clear(); _outIdx.Clear();
             for (int t = 0; t + 2 < idx.Length; t += 3)
             {
+                int i0 = idx[t], i1 = idx[t + 1], i2 = idx[t + 2];
+                float x0 = pos[i0 * 2], y0 = pos[i0 * 2 + 1], x1 = pos[i1 * 2], y1 = pos[i1 * 2 + 1], x2 = pos[i2 * 2], y2 = pos[i2 * 2 + 1];
+                float bx0 = MathF.Min(x0, MathF.Min(x1, x2)), by0 = MathF.Min(y0, MathF.Min(y1, y2));
+                float bx1 = MathF.Max(x0, MathF.Max(x1, x2)), by1 = MathF.Max(y0, MathF.Max(y1, y2));
+                bool apart = BoxApart(bx0, by0, bx1, by1);
+                bool inside = !apart && ((_hasInner && bx0 >= _ix0 && bx1 <= _ix1 && by0 >= _iy0 && by1 <= _iy1)
+                                         || (InOutline(x0, y0) && InOutline(x1, y1) && InOutline(x2, y2) && (_convex || !EdgesCross(x0, y0, x1, y1, x2, y2))));
+                bool keep = _inverse ? apart : inside, drop = _inverse ? inside : apart;
+                if (drop) continue;
+                if (keep || (_convex && !_inverse))
+                {
+                    for (int k = 0; k < 3; k++)
+                    {
+                        int vi = idx[t + k];
+                        _a[k * 4] = pos[vi * 2]; _a[k * 4 + 1] = pos[vi * 2 + 1]; _a[k * 4 + 2] = uv[vi * 2]; _a[k * 4 + 3] = uv[vi * 2 + 1];
+                    }
+                    int n = 3;
+                    if (!keep)
+                        for (int e = 0; e < _outline.Count && n > 0; e++)
+                        {
+                            var a = _outline[e]; var b = _outline[(e + 1) % _outline.Count];
+                            n = ClipEdge(_a, n, a.X, a.Y, b.X, b.Y, ref _b);
+                            (_a, _b) = (_b, _a);
+                        }
+                    if (n >= 3) Emit(n);
+                    continue;
+                }
                 foreach (var piece in _pieces)
                 {
                     // polygon of (x, y, u, v) for this triangle
@@ -299,15 +422,112 @@ namespace Anim2D
                         (_a, _b) = (_b, _a);
                     }
                     if (n < 3) continue;
-                    int baseIndex = _outPos.Count / 2;
-                    for (int k = 0; k < n; k++)
-                    {
-                        _outPos.Add(_a[k * 4]); _outPos.Add(_a[k * 4 + 1]);
-                        _outUv.Add(_a[k * 4 + 2]); _outUv.Add(_a[k * 4 + 3]);
-                    }
-                    for (int k = 1; k < n - 1; k++) { _outIdx.Add((ushort)baseIndex); _outIdx.Add((ushort)(baseIndex + k)); _outIdx.Add((ushort)(baseIndex + k + 1)); }
+                    Emit(n);
                 }
             }
+        }
+
+        readonly List<float> _outV = new();
+        float[] _ia = new float[64], _ib = new float[64];
+        /// <summary>The result of <see cref="ClipInterleaved"/>: vertices of the same layout as the input.</summary>
+        public ReadOnlySpan<float> InterleavedVertices => CollectionsMarshal.AsSpan(_outV);
+
+        /// <summary>
+        /// Clips triangles whose vertices carry <paramref name="stride"/> numbers each (x, y first; the rest - texture
+        /// coordinates, colours - interpolated along with them) in one pass. Result: <see cref="InterleavedVertices"/>, <see cref="Indices"/>.
+        /// </summary>
+        public void ClipInterleaved(ReadOnlySpan<float> v, int stride, ReadOnlySpan<ushort> idx)
+        {
+            _outV.Clear(); _outIdx.Clear();
+            for (int t = 0; t + 2 < idx.Length; t += 3)
+            {
+                int i0 = idx[t] * stride, i1 = idx[t + 1] * stride, i2 = idx[t + 2] * stride;
+                float x0 = v[i0], y0 = v[i0 + 1], x1 = v[i1], y1 = v[i1 + 1], x2 = v[i2], y2 = v[i2 + 1];
+                float bx0 = MathF.Min(x0, MathF.Min(x1, x2)), by0 = MathF.Min(y0, MathF.Min(y1, y2));
+                float bx1 = MathF.Max(x0, MathF.Max(x1, x2)), by1 = MathF.Max(y0, MathF.Max(y1, y2));
+                bool apart = BoxApart(bx0, by0, bx1, by1);
+                bool inside = !apart && ((_hasInner && bx0 >= _ix0 && bx1 <= _ix1 && by0 >= _iy0 && by1 <= _iy1)
+                                         || (InOutline(x0, y0) && InOutline(x1, y1) && InOutline(x2, y2) && (_convex || !EdgesCross(x0, y0, x1, y1, x2, y2))));
+                bool keep = _inverse ? apart : inside, drop = _inverse ? inside : apart;
+                if (drop) continue;
+                if (_ia.Length < 3 * stride) _ia = new float[3 * stride * 4];
+                v.Slice(i0, stride).CopyTo(_ia.AsSpan(0)); v.Slice(i1, stride).CopyTo(_ia.AsSpan(stride)); v.Slice(i2, stride).CopyTo(_ia.AsSpan(2 * stride));
+                if (keep || (_convex && !_inverse))
+                {
+                    int n = 3;
+                    if (!keep)
+                        for (int e = 0; e < _outline.Count && n > 0; e++)
+                        {
+                            var a = _outline[e]; var b = _outline[(e + 1) % _outline.Count];
+                            n = ClipEdgeN(_ia, n, stride, a.X, a.Y, b.X, b.Y, ref _ib);
+                            (_ia, _ib) = (_ib, _ia);
+                        }
+                    if (n >= 3) EmitN(_ia, n, stride);
+                    continue;
+                }
+                // a non-convex or inverse outline: against each convex piece
+                if (_saveTri.Length < 3 * stride) _saveTri = new float[3 * stride];
+                Array.Copy(_ia, _saveTri, 3 * stride);
+                foreach (var piece in _pieces)
+                {
+                    if (_ia.Length < 3 * stride) _ia = new float[3 * stride * 4];
+                    Array.Copy(_saveTri, _ia, 3 * stride);
+                    int n = 3;
+                    for (int e = 0; e < 3 && n > 0; e++)
+                    {
+                        n = ClipEdgeN(_ia, n, stride, piece[e * 2], piece[e * 2 + 1], piece[(e + 1) % 3 * 2], piece[(e + 1) % 3 * 2 + 1], ref _ib);
+                        (_ia, _ib) = (_ib, _ia);
+                    }
+                    if (n >= 3) EmitN(_ia, n, stride);
+                }
+            }
+        }
+        float[] _saveTri = new float[64];
+
+        void EmitN(float[] poly, int n, int stride)
+        {
+            int baseIndex = _outV.Count / stride;
+            for (int k = 0; k < n * stride; k++) _outV.Add(poly[k]);
+            for (int k = 1; k < n - 1; k++) { _outIdx.Add((ushort)baseIndex); _outIdx.Add((ushort)(baseIndex + k)); _outIdx.Add((ushort)(baseIndex + k + 1)); }
+        }
+
+        static int ClipEdgeN(float[] input, int n, int stride, float ex, float ey, float fx, float fy, ref float[] output)
+        {
+            if (output.Length < (n + 1) * stride) output = new float[(n + 4) * stride * 2];
+            int m = 0;
+            for (int i = 0; i < n; i++)
+            {
+                int j = (i + 1) % n;
+                float sx = input[i * stride], sy = input[i * stride + 1], px = input[j * stride], py = input[j * stride + 1];
+                float ds = (fx - ex) * (sy - ey) - (fy - ey) * (sx - ex);
+                float dp = (fx - ex) * (py - ey) - (fy - ey) * (px - ex);
+                bool sIn = ds >= 0, pIn = dp >= 0;
+                if (sIn) { Array.Copy(input, i * stride, output, m * stride, stride); m++; }
+                if (sIn != pIn)
+                {
+                    float t = ds / (ds - dp);
+                    for (int c = 0; c < stride; c++) output[m * stride + c] = input[i * stride + c] + (input[j * stride + c] - input[i * stride + c]) * t;
+                    m++;
+                }
+            }
+            return m;
+        }
+
+        /// <summary>Whether a triangle's edges cross the (non-convex) outline: its corners inside do not then mean it is inside.</summary>
+        bool EdgesCross(float x0, float y0, float x1, float y1, float x2, float y2)
+        {
+            static bool Seg(float ax, float ay, float bx, float by, Vector2 c, Vector2 d)
+            {
+                float d1 = (d.X - c.X) * (ay - c.Y) - (d.Y - c.Y) * (ax - c.X), d2 = (d.X - c.X) * (by - c.Y) - (d.Y - c.Y) * (bx - c.X);
+                float d3 = (bx - ax) * (c.Y - ay) - (by - ay) * (c.X - ax), d4 = (bx - ax) * (d.Y - ay) - (by - ay) * (d.X - ax);
+                return d1 * d2 < 0 && d3 * d4 < 0;
+            }
+            for (int i = 0; i < _outline.Count; i++)
+            {
+                var c = _outline[i]; var d = _outline[(i + 1) % _outline.Count];
+                if (Seg(x0, y0, x1, y1, c, d) || Seg(x1, y1, x2, y2, c, d) || Seg(x2, y2, x0, y0, c, d)) return true;
+            }
+            return false;
         }
 
         // Keeps the part of the polygon left of the edge e->f (inside of a counter-clockwise piece).

@@ -106,6 +106,9 @@ namespace Anim2D
                             o.U32((uint)poly.Vertices.Length); foreach (var v in poly.Vertices) o.F32(v);
                             o.Color(poly.EditorColor);
                             break;
+                        case ShapeAttachment sh:
+                            o.U8(13); o.Str(sh.Name, st); WriteShape(o, sh);
+                            break;
                         case PointAttachment pt:
                             o.U8(5); o.Str(pt.Name, st); o.F32(pt.X); o.F32(pt.Y); o.F32(pt.Rotation);
                             break;
@@ -511,6 +514,8 @@ namespace Anim2D
                             throw new InvalidDataException("damaged polygon");
                         result = poly;
                     }
+                    else if (type == 13)
+                        result = ReadShape(ref r, r.Str() ?? placeholder);
                     else if (type == 5)
                         result = new PointAttachment(r.Str() ?? placeholder) { X = r.F32(), Y = r.F32(), Rotation = r.F32() };
                     else if (type is 9 or 10)

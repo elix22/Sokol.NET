@@ -27,10 +27,11 @@ public static unsafe class Anim2dShowcaseApp
         new(6,  "State machine",    "M6",  "The robot driven by data values only: speed blends idle and walk, a trigger, a layer that waves"),
         new(7,  "Data and touch",   "M7",  "A health bar and a menu bound to game values: the bar, its colour and the selector follow the data; the buttons answer touch"),
         new(8,  "Lists and parts",  "M7",  "A team repeated from a list: each card a nested part with its own state machine and data (picture, bar, stars made as text); tap a card, + or −"),
-        new(9,  "Vector",           "M8",  "Shapes, gradients, trim, soft edges, bones bending paths"),
-        new(10, "Text",             "M9",  "Hebrew, Arabic and English paragraphs, animated letters, text on a path"),
-        new(11, "Layout",           "M10", "A scrolling list and a card that fits a phone and a tablet"),
-        new(12, "Scripting",        "M11", "A part driven by a C# script hook"),
+        new(9,  "Vector",           "M8",  "A landscape of vector shapes: gradients, a soft glow, curved paths, dashes, a trimmed ring, shapes on turning bones"),
+        new(10, "Crowd (stress)",   "M8",  "Many characters and vector props in one scene, as a game has: add more and watch the frame time"),
+        new(11, "Text",             "M9",  "Hebrew, Arabic and English paragraphs, animated letters, text on a path"),
+        new(12, "Layout",           "M10", "A scrolling list and a card that fits a phone and a tablet"),
+        new(13, "Scripting",        "M11", "A part driven by a C# script hook"),
     };
 
     static sg_pass_action _passAction;
@@ -56,6 +57,8 @@ public static unsafe class Anim2dShowcaseApp
         [6] = () => new StateMachineScene(),
         [7] = () => new HudScene(),
         [8] = () => new TeamScene(),
+        [9] = () => new VectorScene(),
+        [10] = () => new CrowdScene(),
     };
     static readonly System.Collections.Generic.Dictionary<int, IShowcaseScene> _opened = new();
     static IShowcaseScene? _live;
@@ -272,7 +275,9 @@ public static unsafe class Anim2dShowcaseApp
         if (_live != null)
         {
             _live.Update(TestHook.FixedStep ?? dt);
-            _liveStatus!.Text = _live.Status;
+            // the status text is made four times a second, not every frame (no string per frame)
+            _statusAge += dt;
+            if (_statusAge >= 0.25f) { _statusAge = 0; _liveStatus!.Text = _live.Status; }
         }
         _screen!.Update(winW, winH, dpi);
 
@@ -280,16 +285,21 @@ public static unsafe class Anim2dShowcaseApp
         if (_live != null && _renderer != null)
         {
             var vp = System.Numerics.Matrix4x4.CreateOrthographicOffCenter(0, winW, 0, winH, -1, 1);
-            _live.Draw(_renderer, vp, 0, 0, winW, MathF.Max(0, winH - LiveTop));
+            // A scene draws only in its own area (a zoomed one must not cover the bar and the controls above it).
+            float areaH = MathF.Max(0, winH - LiveTop);
+            sg_apply_scissor_rectf(0, LiveTop * dpi, winW * dpi, areaH * dpi, true);
+            _live.Draw(_renderer, vp, 0, 0, winW, areaH);
+            sg_apply_scissor_rectf(0, 0, winW * dpi, winH * dpi, true);
         }
         if (_vg != IntPtr.Zero)
             _screen.Draw(winW, winH, dpi);
+        TestHook.WorkDone();
         sg_end_pass();
         ScreenCapture.Commit();
         TestHook.AfterFrame();
     }
 
-    static float _dpi = 1f, _winH;
+    static float _dpi = 1f, _winH, _statusAge = 1f;
 
     [UnmanagedCallersOnly]
     static void Event(sapp_event* e)

@@ -8,6 +8,8 @@ using static Sokol.SApp;
 //   ANIM2D_CLICKS=<f:label,...>  press the scene's control <label> at frame f
 //   ANIM2D_STEP=<seconds>   fixed time step, so pictures are the same on every run
 //   ANIM2D_SHOT=<file>      write the app's own picture after ANIM2D_FRAMES frames (default 30); on desktop then quit
+//   ANIM2D_FPS=<seconds>    frame time: after 2 s of warm-up, for that long, the frame interval and the CPU time of each
+//                           frame (average, 95th percentile, worst) to the log and to fps.txt in the app's files folder
 //   ANIM2D_SOAK=<seconds>   leak soak: every scene in turn, a random control pressed twice a second, the pointer moved;
 //                           "[soak]" log lines every 10 s with live managed memory (after a full GC) and process memory; on desktop then quit
 // Where the switches come from:
@@ -28,6 +30,13 @@ static partial class TestHook
     static readonly string? Taps = Env("ANIM2D_TAPS");
     static readonly float Soak = float.TryParse(Env("ANIM2D_SOAK"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sk) ? sk : 0f;
     static readonly Random SoakRandom = new(1234);
+    static readonly float FpsSeconds = float.TryParse(Env("ANIM2D_FPS"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fs) ? fs : 0f;
+    static readonly System.Diagnostics.Stopwatch FpsClock = new();
+    static readonly System.Collections.Generic.List<double> _intervals = new(4096), _cpu = new(4096);
+    static double _fpsStart = -1, _lastFrameStart = -1, _frameStart;
+    static long _alloc0 = -1;
+    static int _gc0;
+    static bool _fpsDone;
     static double _soakStart = -1, _soakNextLog, _soakNextScene, _soakNextPress;
     static int _soakScene;
     static bool _soakDone;
@@ -87,6 +96,7 @@ static partial class TestHook
     public static void BeforeFrame()
     {
         _frame++;
+        if (FpsSeconds > 0 && !_fpsDone) FpsBefore();
         if (!_sceneOpened && Scene != null && int.TryParse(Scene, out var n))
         {
             _sceneOpened = true;
@@ -126,6 +136,35 @@ static partial class TestHook
         catch (IOException) { }
     }
 
+    static void FpsBefore()
+    {
+        if (!FpsClock.IsRunning) FpsClock.Start();
+        double now = FpsClock.Elapsed.TotalSeconds;
+        if (_fpsStart < 0) _fpsStart = now + 2;                    // warm-up: loading, first shape builds
+        if (now >= _fpsStart && _alloc0 < 0) { _alloc0 = GC.GetTotalAllocatedBytes(false); _gc0 = GC.CollectionCount(0); }
+        if (now >= _fpsStart && _lastFrameStart >= _fpsStart) _intervals.Add((now - _lastFrameStart) * 1000);
+        _lastFrameStart = now; _frameStart = now;
+        if (now < _fpsStart + FpsSeconds) return;
+        _fpsDone = true;
+        static (double avg, double p95, double worst) Stats(System.Collections.Generic.List<double> v)
+        {
+            if (v.Count == 0) return (0, 0, 0);
+            var sorted = v.ToArray(); Array.Sort(sorted);
+            double sum = 0; foreach (var x in v) sum += x;
+            return (sum / v.Count, sorted[(int)(sorted.Length * 0.95)], sorted[^1]);
+        }
+        var (ia, ip, iw) = Stats(_intervals); var (ca, cp, cw) = Stats(_cpu);
+        long allocPerFrame = _intervals.Count > 0 ? (GC.GetTotalAllocatedBytes(false) - _alloc0) / _intervals.Count : 0;
+        int collections = GC.CollectionCount(0) - _gc0;
+        string line = string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"[fps] scene {Scene}: {_intervals.Count} frames, interval avg {ia:0.0} ms ({1000 / Math.Max(ia, 0.001):0} fps) p95 {ip:0.0} worst {iw:0.0}; cpu avg {ca:0.00} ms p95 {cp:0.00} worst {cw:0.00}; alloc {allocPerFrame} B/frame, {collections} GCs");
+        SLog.Warning(line, "anim2d");
+        try { File.AppendAllText(Path.Combine(PhoneFolder() ?? ".", "fps.txt"), line + "\n"); } catch (IOException) { }
+#if !__ANDROID__ && !__IOS__ && !WEB
+        sapp_request_quit();
+#endif
+    }
+
     static void SoakStep()
     {
         double now = Sokol.STM.stm_sec(Sokol.STM.stm_now());
@@ -133,7 +172,7 @@ static partial class TestHook
         double t = now - _soakStart;
         if (now >= _soakNextScene)
         {
-            _soakScene = _soakScene % 8 + 1;
+            _soakScene = _soakScene % 10 + 1;
             Anim2dShowcaseApp.ShowSceneByNumber(_soakScene);
             _soakNextScene = now + 3;
         }
@@ -162,6 +201,12 @@ static partial class TestHook
             sapp_request_quit();
 #endif
         }
+    }
+
+    /// <summary>The frame's work is done (called before the pass ends and the frame is handed over, which can wait for the display).</summary>
+    public static void WorkDone()
+    {
+        if (FpsSeconds > 0 && !_fpsDone && _fpsStart >= 0 && FpsClock.Elapsed.TotalSeconds >= _fpsStart) _cpu.Add((FpsClock.Elapsed.TotalSeconds - _frameStart) * 1000);
     }
 
     public static void AfterFrame()

@@ -41,9 +41,20 @@ out vec4 frag_color;
 
 void main()
 {
-    vec4 p = texture(sampler2D(skel_tex, skel_smp), v_uv);
-    vec3 rgb = (v_dark.rgb * p.a + p.rgb * (v_light.rgb - v_dark.rgb)) * v_light.a;
-    frag_color = vec4(rgb, p.a * v_light.a * v_dark.a);
+    vec2 uv = v_uv;
+    vec4 dk = v_dark;
+    // A vector shape's radial gradient (dark alpha 0.5; images use 0 or 1): the texture coordinate is the point's place in
+    // the gradient's own space, so its length is the gradient position, exact per pixel. The dark red channel holds the
+    // gradient's row of the ramp texture (256 x 64, Core/Vector/VectorMesh.cs GradientRamps).
+    if (abs(v_dark.a - 0.5) < 0.25) {
+        float t = clamp(length(v_uv), 0.0, 1.0);
+        float row = floor(v_dark.r * 255.0 + 0.5);
+        uv = vec2((0.5 + t * 255.0) / 256.0, (row + 0.5) / 64.0);
+        dk = vec4(0.0, 0.0, 0.0, 1.0);
+    }
+    vec4 p = texture(sampler2D(skel_tex, skel_smp), uv);
+    vec3 rgb = (dk.rgb * p.a + p.rgb * (v_light.rgb - dk.rgb)) * v_light.a;
+    frag_color = vec4(rgb, p.a * v_light.a * dk.a);
 }
 
 @end

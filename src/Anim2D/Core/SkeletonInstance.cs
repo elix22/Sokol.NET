@@ -153,6 +153,8 @@ namespace Anim2D
         public int SequenceIndex = -1;
         /// <summary>The instance of the nested skeleton this slot shows, when its attachment is a <see cref="NestedSkeletonAttachment"/>.</summary>
         public SkeletonInstance? Nested => Part?.Skeleton;
+        /// <summary>The draw list's copy of this slot's last drawn shape (replayed while nothing about it changes).</summary>
+        internal object? ShapeDrawn;
         /// <summary>The nested part this slot shows (its skeleton, state machine and data values), when it is not repeated.</summary>
         public NestedPart? Part { get; internal set; }
         internal NestedSkeletonAttachment? NestedFor;
