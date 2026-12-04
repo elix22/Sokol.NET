@@ -27,6 +27,12 @@ namespace GameEditor.Framework.Core
         public float  EnvironmentShadowAmbient { get; set; } = 0.4f;           // 0=physical, 1=shadows fully darken IBL ambient
         public float  FixedTimestep { get; set; } = 0.02f;                     // G10: Time.FixedDeltaTime (Project Settings ▸ Time)
         public bool   DevelopmentBuild { get; set; }                           // G11.1: a built game opens the player link (Build & Deploy)
+        /// <summary>
+        /// The project whose [GameComponent] types the editor builds and loads, relative to the project folder
+        /// ("componentProject": "LevelKit/LevelKit.csproj"); empty: the game's own .csproj. For a game that is not built
+        /// on the Framework: its level kinds live in a small editor-only project, the shipped game never references it.
+        /// </summary>
+        public string ComponentProject { get; set; } = "";
         /// <summary>Project Settings ▸ High DPI: the game drawn at the screen's full resolution (a Retina Mac, a phone, a web page on
         /// a high-density screen); off: at its points, cheaper and softer. Written into the app file's sokol_main by the editor.</summary>
         public bool   HighDpi { get; set; } = true;

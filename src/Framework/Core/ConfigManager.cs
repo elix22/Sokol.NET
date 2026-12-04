@@ -55,6 +55,7 @@ namespace GameEditor.Framework.Core
                         cfg.Gravity2D = new System.Numerics.Vector2(g2[0].GetSingle(), g2[1].GetSingle());
                 }
                 ReadEnvironment(root, cfg);
+                if (root.TryGetProperty("componentProject", out var cp)) cfg.ComponentProject = cp.GetString() ?? "";
 
                 ProjectFolder = projectFolder;
                 Config = cfg;
@@ -92,6 +93,7 @@ namespace GameEditor.Framework.Core
                         cfg.Gravity2D = new System.Numerics.Vector2(g2[0].GetSingle(), g2[1].GetSingle());
                 }
                 ReadEnvironment(root, cfg);
+                if (root.TryGetProperty("componentProject", out var cp)) cfg.ComponentProject = cp.GetString() ?? "";
 
                 Config = cfg;
                 Logger.Info($"Project config loaded from buffer.");
@@ -161,6 +163,7 @@ namespace GameEditor.Framework.Core
             sb.Append($"  \"environmentShadowAmbient\": {config.EnvironmentShadowAmbient.ToString(CultureInfo.InvariantCulture)},\n");
             sb.Append($"  \"fixedTimestep\": {config.FixedTimestep.ToString(CultureInfo.InvariantCulture)},\n");
             if (config.DevelopmentBuild) sb.Append("  \"developmentBuild\": true,\n");
+            if (!string.IsNullOrEmpty(config.ComponentProject)) sb.Append($"  \"componentProject\": \"{Esc(config.ComponentProject)}\",\n");
             if (!config.HighDpi) sb.Append("  \"highDpi\": false,\n");
             if (config.Services.Count > 0)
             {
