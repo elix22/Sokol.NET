@@ -29,6 +29,22 @@
     <ProjectReference Include="../sokol/sokol.csproj" />
   </ItemGroup>
 
+  <!-- Text (Core/Text) uses the engine's own bidirectional order and Arabic joining from Sokol.GUI's folder (no other
+       part of Sokol.GUI). A game that takes Anim2D in by a source glob takes these two in too (games that use Sokol.GUI
+       already do): src/GUI/BidiSharp/**/*.cs and src/GUI/Core/Rendering/ArabicShaper.cs. -->
+  <ItemGroup>
+    <Compile Include="../GUI/BidiSharp/BidiSharp/Source/*.cs" Link="Core/Text/Bidi/%(Filename)%(Extension)" />
+    <Compile Include="../GUI/Core/Rendering/ArabicShaper.cs" Link="Core/Text/Bidi/ArabicShaper.cs" />
+  </ItemGroup>
+
+  <!-- The built-in fonts (Fonts/README.md): text shows with no font file of its own. A game taking Anim2D in by a source
+       glob adds the same three lines with these LogicalNames. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Fonts/Roboto-Regular.ttf" LogicalName="Anim2D.Fonts.Roboto-Regular.ttf" />
+    <EmbeddedResource Include="Fonts/NotoSansHebrew-Regular.ttf" LogicalName="Anim2D.Fonts.NotoSansHebrew-Regular.ttf" />
+    <EmbeddedResource Include="Fonts/NotoSansArabic-Regular.ttf" LogicalName="Anim2D.Fonts.NotoSansArabic-Regular.ttf" />
+  </ItemGroup>
+
   <!-- All-platform shader compile: one sokol-shdc call writes one .cs holding all five back ends. The generated
        files are committed and come along in a consumer's source glob, so games need no shader step for them. -->
   <PropertyGroup>

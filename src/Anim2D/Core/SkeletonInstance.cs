@@ -200,8 +200,29 @@ namespace Anim2D
 
         internal void ResetLives()
         {
+            if (_texts != null) for (int i = 0; i < _texts.Count; i++) _texts[i].ResetValues();
             if (_lives == null) return;
             for (int i = 0; i < _lives.Count; i++) _lives[i].ResetAll();
+        }
+
+        List<TextLive>? _texts;
+
+        /// <summary>This slot's own state of a text: its text, keyed numbers and layout (made on first use, then kept).</summary>
+        public TextLive TextFor(TextAttachment text)
+        {
+            if (_texts != null) for (int i = 0; i < _texts.Count; i++) if (_texts[i].Source == text) return _texts[i];
+            var live = new TextLive(text);
+            (_texts ??= new List<TextLive>(1)).Add(live);
+            return live;
+        }
+
+        /// <summary>The text this slot shows now (its own, or the shown attachment's), or null when it shows no text.</summary>
+        public string? ShownText => Attachment is TextAttachment t ? TextFor(t).Text : null;
+
+        /// <summary>Sets the text this slot shows (a data binding, a game): only this slot's copy changes.</summary>
+        public void SetText(string text)
+        {
+            if (Attachment is TextAttachment t) TextFor(t).Text = text;
         }
 
         internal SkeletonSlot(SlotData data, Bone bone)

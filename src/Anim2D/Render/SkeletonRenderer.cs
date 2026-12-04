@@ -433,6 +433,12 @@ namespace Anim2D.Render
                 PageTextures.LoadRgba8(GradientRamps.Page, GradientRamps.Pixels, GradientRamps.Width, GradientRamps.Height, premultiplied: true);
                 PageTextures.RampVersion = GradientRamps.Version;
             }
+            // the glyph atlas of text: uploaded again when new letters were drawn into it
+            if (PageTextures.GlyphVersion != GlyphAtlas.Version)
+            {
+                PageTextures.LoadRgba8(GlyphAtlas.Page, GlyphAtlas.Pixels, GlyphAtlas.Width, GlyphAtlas.Height, premultiplied: true);
+                PageTextures.GlyphVersion = GlyphAtlas.Version;
+            }
             int vbytes = _list.VertexCount * sizeof(DrawVertex), ibytes = _list.IndexCount * sizeof(ushort);
             if (vbytes > 0 && (sg_query_buffer_will_overflow(_vbuf, (nuint)vbytes) || sg_query_buffer_will_overflow(_ibuf, (nuint)ibytes)))
             {
@@ -752,6 +758,8 @@ namespace Anim2D.Render
         static readonly Dictionary<uint, sg_image> _images = new();
         /// <summary>The version of <see cref="GradientRamps"/> on the GPU (shared by every renderer of the app).</summary>
         internal static int RampVersion;
+        /// <summary>The version of <see cref="GlyphAtlas"/> on the GPU.</summary>
+        internal static int GlyphVersion;
 
         public static void Unload(TexturePage page)
         {

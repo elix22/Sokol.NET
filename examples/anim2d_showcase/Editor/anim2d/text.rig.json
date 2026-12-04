@@ -1,0 +1,437 @@
+{
+  "format": "anim2d-rig",
+  "version": 1,
+  "minReader": 1,
+  "skeleton": {
+    "fps": 30
+  },
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "wheel",
+      "parent": "root",
+      "length": 60,
+      "x": 170,
+      "y": 75
+    }
+  ],
+  "slots": [
+    {
+      "name": "paper",
+      "bone": "root",
+      "attachment": "paper"
+    },
+    {
+      "name": "title",
+      "bone": "root",
+      "attachment": "title"
+    },
+    {
+      "name": "card-he",
+      "bone": "root",
+      "attachment": "card-he"
+    },
+    {
+      "name": "card-ar",
+      "bone": "root",
+      "attachment": "card-ar"
+    },
+    {
+      "name": "hebrew",
+      "bone": "root",
+      "attachment": "hebrew"
+    },
+    {
+      "name": "arabic",
+      "bone": "root",
+      "attachment": "arabic"
+    },
+    {
+      "name": "counter",
+      "bone": "root",
+      "attachment": "counter"
+    },
+    {
+      "name": "fit-box",
+      "bone": "root",
+      "attachment": "fit-box"
+    },
+    {
+      "name": "fit",
+      "bone": "root",
+      "attachment": "fit"
+    },
+    {
+      "name": "cut-box",
+      "bone": "root",
+      "attachment": "cut-box"
+    },
+    {
+      "name": "cut",
+      "bone": "root",
+      "attachment": "cut"
+    },
+    {
+      "name": "hub",
+      "bone": "wheel",
+      "attachment": "hub"
+    },
+    {
+      "name": "ring",
+      "bone": "wheel",
+      "attachment": "ring"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "paper": {
+          "paper": {
+            "type": "shape",
+            "kind": "rectangle",
+            "x": 7.86805E-06,
+            "y": 180,
+            "width": 640,
+            "height": 360,
+            "cornerRadius": 26,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "linear",
+                  "from": [
+                    0,
+                    180
+                  ],
+                  "to": [
+                    0,
+                    -180
+                  ],
+                  "stops": [
+                    {
+                      "at": 0,
+                      "color": "22304a"
+                    },
+                    {
+                      "at": 1,
+                      "color": "141b2b"
+                    }
+                  ]
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "title": {
+          "title": {
+            "type": "text",
+            "text": "Text in every direction",
+            "x": -299.99997,
+            "y": 350,
+            "width": 600,
+            "height": 50,
+            "align": "center",
+            "sizing": "fixed",
+            "styles": [
+              {
+                "size": 34
+              }
+            ],
+            "modifiers": [
+              {
+                "unit": "letters",
+                "to": 0.12,
+                "softness": 0.12,
+                "y": 10,
+                "scale": 1.25,
+                "tint": "ffd166ff"
+              }
+            ]
+          }
+        },
+        "card-he": {
+          "card-he": {
+            "type": "shape",
+            "kind": "rectangle",
+            "x": 155.00002,
+            "y": 226,
+            "width": 290,
+            "height": 128,
+            "cornerRadius": 12,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "solid",
+                  "color": "ffffff",
+                  "opacity": 0.06
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "card-ar": {
+          "card-ar": {
+            "type": "shape",
+            "kind": "rectangle",
+            "x": -154.99998,
+            "y": 226,
+            "width": 290,
+            "height": 128,
+            "cornerRadius": 12,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "solid",
+                  "color": "ffffff",
+                  "opacity": 0.06
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "hebrew": {
+          "hebrew": {
+            "type": "text",
+            "text": "\u05E9\u05DC\u05D5\u05DD! \u05D4\u05D3\u05DE\u05D5\u05EA \u05E8\u05E6\u05D4 \u05D1\u05BE60 \u05E4\u05E8\u05D9\u05D9\u05DE\u05D9\u05DD \u05DC\u05E9\u05E0\u05D9\u05D9\u05D4 \u05E2\u05DC Redmi 6A \u05D5\u05D2\u05DD \u05E2\u05DC iPhone 7, \u05D1\u05D2\u05E8\u05E1\u05D4 1.0.6.",
+            "x": 20.000011,
+            "y": 282,
+            "width": 270,
+            "styles": [
+              {
+                "size": 19,
+                "color": "ffe08a"
+              }
+            ]
+          }
+        },
+        "arabic": {
+          "arabic": {
+            "type": "text",
+            "text": "\u0645\u0631\u062D\u0628\u0627\u064B \u0628\u0643\u0645! \u0647\u0630\u0627 \u0627\u0644\u0646\u0635 \u0627\u0644\u0639\u0631\u0628\u064A \u064A\u0639\u0645\u0644 \u0645\u0639 English \u0648\u0627\u0644\u0623\u0631\u0642\u0627\u0645 2026 \u0648 3.14 \u0623\u064A\u0636\u0627\u064B.",
+            "x": -290,
+            "y": 282,
+            "width": 270,
+            "styles": [
+              {
+                "size": 18,
+                "color": "9be7ff"
+              }
+            ]
+          }
+        },
+        "counter": {
+          "counter": {
+            "type": "text",
+            "text": "Copies on screen: 1 \u00B7 frame 0",
+            "x": -290,
+            "y": 150,
+            "sizing": "autoWidth",
+            "styles": [
+              {
+                "size": 18,
+                "color": "c3f584"
+              }
+            ]
+          }
+        },
+        "fit-box": {
+          "fit-box": {
+            "type": "shape",
+            "kind": "rectangle",
+            "x": -170,
+            "y": 85,
+            "width": 220,
+            "height": 50,
+            "cornerRadius": 6,
+            "fills": [],
+            "strokes": [
+              {
+                "width": 1.5,
+                "paint": {
+                  "kind": "solid",
+                  "color": "ffffff",
+                  "opacity": 0.3
+                }
+              }
+            ]
+          }
+        },
+        "fit": {
+          "fit": {
+            "type": "text",
+            "text": "A long sentence made smaller until the whole of it fits inside this small box.",
+            "x": -280,
+            "y": 110,
+            "width": 220,
+            "height": 50,
+            "sizing": "fixed",
+            "overflow": "fit",
+            "styles": [
+              {
+                "size": 22
+              }
+            ]
+          }
+        },
+        "cut-box": {
+          "cut-box": {
+            "type": "shape",
+            "kind": "rectangle",
+            "x": -170,
+            "y": 30,
+            "width": 220,
+            "height": 30,
+            "cornerRadius": 6,
+            "fills": [],
+            "strokes": [
+              {
+                "width": 1.5,
+                "paint": {
+                  "kind": "solid",
+                  "color": "ffffff",
+                  "opacity": 0.3
+                }
+              }
+            ]
+          }
+        },
+        "cut": {
+          "cut": {
+            "type": "text",
+            "text": "This line is far too long for its box and ends with dots",
+            "x": -280,
+            "y": 44,
+            "width": 220,
+            "height": 28,
+            "sizing": "fixed",
+            "overflow": "ellipsis",
+            "wrap": false,
+            "styles": [
+              {
+                "size": 18
+              }
+            ]
+          }
+        },
+        "hub": {
+          "hub": {
+            "type": "shape",
+            "kind": "ellipse",
+            "width": 70,
+            "height": 70,
+            "fills": [
+              {
+                "paint": {
+                  "kind": "radial",
+                  "from": [
+                    0,
+                    0
+                  ],
+                  "to": [
+                    35,
+                    0
+                  ],
+                  "stops": [
+                    {
+                      "at": 0,
+                      "color": "ff9f43"
+                    },
+                    {
+                      "at": 1,
+                      "color": "c2410c"
+                    }
+                  ]
+                }
+              }
+            ],
+            "strokes": []
+          }
+        },
+        "ring": {
+          "ring": {
+            "type": "text",
+            "text": "ROUND AND ROUND \u00B7 \u0633\u0644\u0627\u0645 \u00B7 \u05E9\u05DC\u05D5\u05DD \u00B7",
+            "sizing": "autoWidth",
+            "styles": [
+              {
+                "size": 16
+              }
+            ],
+            "path": {
+              "closed": true,
+              "knots": [
+                -52,
+                -28.71881,
+                -52,
+                0,
+                -52,
+                28.71881,
+                -28.71881,
+                52,
+                0,
+                52,
+                28.71881,
+                52,
+                52,
+                28.71881,
+                52,
+                0,
+                52,
+                -28.71881,
+                28.71881,
+                -52,
+                0,
+                -52,
+                -28.71881,
+                -52
+              ]
+            }
+          }
+        }
+      }
+    }
+  ],
+  "events": [],
+  "animations": [
+    {
+      "name": "live",
+      "bones": {
+        "wheel": {
+          "rotate": [
+            {
+              "time": 0,
+              "value": 0
+            },
+            {
+              "time": 1,
+              "value": -360
+            }
+          ]
+        }
+      },
+      "text": {
+        "default": {
+          "title": {
+            "title": {
+              "modifier0.offset": [
+                {
+                  "time": 0,
+                  "value": -0.15
+                },
+                {
+                  "time": 1,
+                  "value": 1
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

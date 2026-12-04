@@ -43,6 +43,15 @@ void main()
 {
     vec2 uv = v_uv;
     vec4 dk = v_dark;
+    // Text from the distance-field glyph atlas (dark alpha 204/255, Core/Text/GlyphAtlas.cs): the texel is the distance
+    // from the letter's edge (0.5 on it); a smooth step a pixel wide makes the edge at any scale.
+    if (abs(v_dark.a - 0.8) < 0.03) {
+        float d = texture(sampler2D(skel_tex, skel_smp), uv).a;
+        float w = max(fwidth(d) * 0.7, 0.004);
+        float c = smoothstep(0.5 - w, 0.5 + w, d);
+        frag_color = vec4(v_light.rgb * v_light.a * c, v_light.a * c);
+        return;
+    }
     // A vector shape's radial gradient (dark alpha 0.5; images use 0 or 1): the texture coordinate is the point's place in
     // the gradient's own space, so its length is the gradient position, exact per pixel. The dark red channel holds the
     // gradient's row of the ramp texture (256 x 64, Core/Vector/VectorMesh.cs GradientRamps).

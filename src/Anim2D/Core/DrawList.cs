@@ -46,7 +46,7 @@ namespace Anim2D
     /// What the core hands a renderer: vertices in world space, 16-bit indices, and runs that share a texture and a
     /// blend state. A game with its own renderer can draw this list itself. Reused frame to frame without allocating.
     /// </summary>
-    public sealed class DrawList
+    public sealed partial class DrawList
     {
         public const int MaxVerticesPerRun = 65535;
 
@@ -356,6 +356,13 @@ namespace Anim2D
                         bx0 = MathF.Min(bx0, sx0); by0 = MathF.Min(by0, sy0); bx1 = MathF.Max(bx1, sx1); by1 = MathF.Max(by1, sy1);
                         if (Outside(sx0, sy0, sx1, sy1)) Culled++;
                         else if (tint.A > 0) AddShape(shape, slot.Bone, tint, slot, clipping);
+                        if (clipping && clipEnd != null && slot.Data == clipEnd) { clipping = false; _clipper.End(); }
+                        continue;
+                    }
+                    case TextAttachment text:
+                    {
+                        var tint = skeleton.Color * slot.Color;
+                        if (tint.A > 0) AddText(skeleton, slot, text, tint, clipping, ref bx0, ref by0, ref bx1, ref by1);
                         if (clipping && clipEnd != null && slot.Data == clipEnd) { clipping = false; _clipper.End(); }
                         continue;
                     }

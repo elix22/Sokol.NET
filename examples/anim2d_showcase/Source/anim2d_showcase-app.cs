@@ -33,7 +33,7 @@ public static unsafe class Anim2dShowcaseApp
         new(12, "In a 3D world",    "M8",  "Characters standing in a Sokol.NET 3D scene: hidden behind boxes, facing the orbiting camera, a vector sign on a wall, a 2D overlay on top"),
         new(13, "Living shapes",    "M8",  "Shapes that keys and bones change: tentacles bent by bone chains, a breathing head, a spinner, a blob that turns into a star, a lamp, marching dashes"),
         new(14, "Blend modes",      "M8",  "Thirteen glass discs drifting over a sunset, each in a blend mode drawn through a layer: overlay, darken, lighten, dodge, burn, hard and soft light, difference, exclusion, hue, saturation, colour, luminosity"),
-        new(15, "Text",             "M9",  "Hebrew, Arabic and English paragraphs, animated letters, text on a path"),
+        new(15, "Text",             "M9",  "Hebrew and Arabic paragraphs mixed with English and numbers, a wave through a title, words round a turning wheel, text set from code, shrink-to-fit and ellipsis"),
         new(16, "Layout",           "M10", "A scrolling list and a card that fits a phone and a tablet"),
         new(17, "Scripting",        "M11", "A part driven by a C# script hook"),
     };
@@ -67,6 +67,7 @@ public static unsafe class Anim2dShowcaseApp
         [12] = () => new World3DScene(),
         [13] = () => new LivingScene(),
         [14] = () => new BlendScene(),
+        [15] = () => new TextScene(),
     };
     static readonly System.Collections.Generic.Dictionary<int, IShowcaseScene> _opened = new();
     static IShowcaseScene? _live;

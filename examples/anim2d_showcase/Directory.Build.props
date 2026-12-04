@@ -44,6 +44,10 @@
       </Compile>
       <Compile Remove="../../src/Anim2D/obj/**/*.cs" />
       <Compile Remove="../../src/Anim2D/bin/**/*.cs" />
+         <!-- Anim2D's built-in fonts (src/Anim2D/Fonts/README.md) -->
+      <EmbeddedResource Include="../../src/Anim2D/Fonts/Roboto-Regular.ttf" LogicalName="Anim2D.Fonts.Roboto-Regular.ttf" />
+      <EmbeddedResource Include="../../src/Anim2D/Fonts/NotoSansHebrew-Regular.ttf" LogicalName="Anim2D.Fonts.NotoSansHebrew-Regular.ttf" />
+      <EmbeddedResource Include="../../src/Anim2D/Fonts/NotoSansArabic-Regular.ttf" LogicalName="Anim2D.Fonts.NotoSansArabic-Regular.ttf" />
    </ItemGroup>
 
    <!-- Sokol.GUI: used only by the demo's scene picker, never by the animation runtime -->

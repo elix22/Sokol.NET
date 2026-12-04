@@ -320,7 +320,11 @@
     <Compile Include="../Anim2D/**/*.cs" Exclude="../Anim2D/obj/**;../Anim2D/bin/**">
       <Link>Anim2D/%(RecursiveDir)%(Filename)%(Extension)</Link>
     </Compile>
-  </ItemGroup>
+        <!-- Anim2D's built-in fonts (src/Anim2D/Fonts/README.md) -->
+      <EmbeddedResource Include="../Anim2D/Fonts/Roboto-Regular.ttf" LogicalName="Anim2D.Fonts.Roboto-Regular.ttf" />
+      <EmbeddedResource Include="../Anim2D/Fonts/NotoSansHebrew-Regular.ttf" LogicalName="Anim2D.Fonts.NotoSansHebrew-Regular.ttf" />
+      <EmbeddedResource Include="../Anim2D/Fonts/NotoSansArabic-Regular.ttf" LogicalName="Anim2D.Fonts.NotoSansArabic-Regular.ttf" />
+   </ItemGroup>
 
   <!-- MiniAudio's binding: the mixer a game's sound plays through (Sound/Audio.cs). Its library is a file of
        its own, brought to every game by build/Game.targets. -->

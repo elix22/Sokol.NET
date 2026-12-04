@@ -87,7 +87,7 @@ namespace Anim2D
                 case PropertyKind.Attachment: case PropertyKind.Rgb: case PropertyKind.Alpha: case PropertyKind.Dark:
                 case PropertyKind.Deform: case PropertyKind.Sequence: case PropertyKind.ShapePath:
                     return idx < s.Slots.Length && AllowsBone(s.Slots[idx].Bone.Data.Index);
-                case PropertyKind.Shape:
+                case PropertyKind.Shape: case PropertyKind.Text:
                     idx &= 0xfffff;
                     return idx < s.Slots.Length && AllowsBone(s.Slots[idx].Bone.Data.Index);
                 default:
@@ -594,6 +594,7 @@ namespace Anim2D
                 case PropertyKind.Deform: s.Slots[idx].Deform.Clear(); break;
                 case PropertyKind.Sequence: s.Slots[idx].SequenceIndex = -1; break;
                 case PropertyKind.Shape: ShapeTimeline.ResetSlot(s, idx); break;
+                case PropertyKind.Text: TextTimeline.ResetSlot(s, idx); break;
                 case PropertyKind.ShapePath:
                     if (s.Slots[idx].Attachment is ShapeAttachment sh && s.Slots[idx].FindLive(sh) is { } live) live.ResetKnots();
                     break;

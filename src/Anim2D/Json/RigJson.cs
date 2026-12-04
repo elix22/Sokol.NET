@@ -42,6 +42,8 @@ namespace Anim2D
                 }
             }
 
+            ReadFonts(root, data);
+
             if (root.TryGetProperty("bones", out var bones))
             {
                 foreach (var be in bones.EnumerateArray())
@@ -500,6 +502,8 @@ namespace Anim2D
                         if (!c.ValidWeights(data.Bones.Count)) throw new InvalidDataException($"shape '{name}': damaged bone weights");
                     return shape;
                 }
+                case "text":
+                    return ReadText(e, name);
                 case "point":
                     return new PointAttachment(name) { X = Float(e, "x", 0), Y = Float(e, "y", 0), Rotation = Float(e, "rotation", 0) };
                 case "nested":
@@ -711,6 +715,7 @@ namespace Anim2D
             }
 
             ReadShapeKeys(ae, data, anim);
+            ReadTextKeys(ae, data, anim);
 
             if (ae.TryGetProperty("drawOrder", out var dor) && dor.GetArrayLength() > 0)
             {
@@ -914,6 +919,7 @@ namespace Anim2D
                     w.WriteEndObject();
                 }
                 w.WriteEndObject();
+                WriteFonts(w, data);
 
                 w.WriteStartArray("bones");
                 foreach (var b in data.Bones)
@@ -1082,6 +1088,10 @@ namespace Anim2D
                     w.WriteString("type", "shape");
                     WriteShape(w, sh);
                     break;
+                case TextAttachment tx:
+                    w.WriteString("type", "text");
+                    WriteText(w, tx);
+                    break;
                 case PointAttachment pt:
                     w.WriteString("type", "point");
                     Num(w, "x", pt.X, 0); Num(w, "y", pt.Y, 0); Num(w, "rotation", pt.Rotation, 0);
@@ -1184,6 +1194,7 @@ namespace Anim2D
             var soloTls = new List<SoloTimeline>();
             var deforms = new List<DeformTimeline>(); var seqs = new List<SequenceTimeline>();
             var shapeTls = new List<Timeline>();
+            var textTls = new List<Timeline>();
             foreach (var t in a.Timelines)
             {
                 switch (t)
@@ -1196,6 +1207,7 @@ namespace Anim2D
                     case DeformTimeline df: deforms.Add(df); break;
                     case SequenceTimeline sq: seqs.Add(sq); break;
                     case ShapeTimeline or ShapePathTimeline: shapeTls.Add(t); break;
+                    case TextTimeline: textTls.Add(t); break;
                     case EventTimeline e: evt = e; break;
                     case ConstraintTimeline cv: Add(conTls, cv.ConstraintIndex, t); break;
                     case PhysicsResetTimeline pr when pr.ConstraintIndex < 0: allReset = pr; break;
@@ -1344,6 +1356,7 @@ namespace Anim2D
                 }
             });
             WriteShapeKeys(w, shapeTls, owners);
+            WriteTextKeys(w, textTls, owners);
 
             if (dot != null)
             {

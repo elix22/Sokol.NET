@@ -55,6 +55,8 @@ namespace Anim2D
         ListRepeat,
         /// <summary>A number sets how many items the list value <see cref="BindingData.Name"/> of the same model has.</summary>
         ListSize,
+        /// <summary>The slot's text shows the value (a text value, or a number made text by a converter).</summary>
+        SlotText,
     }
 
     public enum BindingDirection : byte
@@ -218,7 +220,7 @@ namespace Anim2D
                 {
                     case BindingTarget.BoneX or BindingTarget.BoneY or BindingTarget.BoneRotation or BindingTarget.BoneScaleX or BindingTarget.BoneScaleY:
                         r.Bone = skeleton.FindBone(b.Name) ?? throw new ArgumentException($"data model '{model.Name}': no bone '{b.Name}'"); break;
-                    case BindingTarget.SlotColor or BindingTarget.SlotAlpha or BindingTarget.SlotAttachment or BindingTarget.NestedValue or BindingTarget.ListRepeat:
+                    case BindingTarget.SlotColor or BindingTarget.SlotAlpha or BindingTarget.SlotAttachment or BindingTarget.NestedValue or BindingTarget.ListRepeat or BindingTarget.SlotText:
                         r.Slot = skeleton.FindSlot(b.Name) ?? throw new ArgumentException($"data model '{model.Name}': no slot '{b.Name}'");
                         if (b.Target == BindingTarget.ListRepeat && _lists[r.Value] == null)
                             throw new ArgumentException($"data model '{model.Name}': '{b.Value}' repeats a part but is not a list");
@@ -402,6 +404,10 @@ namespace Anim2D
                         break;
                     case BindingTarget.ListRepeat: Repeat(r); break;
                     case BindingTarget.ListSize: _lists[r.Other]!.Resize((int)MathF.Round(x)); break;
+                    case BindingTarget.SlotText:
+                        // the same string object while the value stays the same: the layout is not made again
+                        if (v.T != null && r.Slot!.Attachment is TextAttachment ta) { var live = r.Slot.TextFor(ta); if (!ReferenceEquals(live.Text, v.T)) live.Text = v.T; }
+                        break;
                 }
             }
             Array.Clear(_triggered);
@@ -455,6 +461,7 @@ namespace Anim2D
                 case BindingTarget.SlotColor: v.C = r.Slot!.Color; v.N = v.C.A; break;
                 case BindingTarget.SlotAlpha: v.N = r.Slot!.Color.A; break;
                 case BindingTarget.SlotAttachment: v.T = r.Slot!.Attachment?.Name ?? ""; break;
+                case BindingTarget.SlotText: v.T = r.Slot!.ShownText ?? ""; break;
                 case BindingTarget.ConstraintValue: v.N = ConstraintValues.Ref(r.Constraint!, b.Setting); break;
                 case BindingTarget.MachineNumber: v.N = r.Machine!.GetNumber(b.Name); break;
                 case BindingTarget.MachineBoolean: v.N = r.Machine!.GetBoolean(b.Name) ? 1 : 0; break;

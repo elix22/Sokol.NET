@@ -39,6 +39,12 @@ namespace Anim2D
         /// never in the game file.
         /// </summary>
         public readonly List<float> GuidesX = new(), GuidesY = new();
+        /// <summary>
+        /// Fonts the skeleton's text uses, by name: the file each is in (beside the skeleton's file), and the fonts once a
+        /// game has loaded them (text looks here first, then in <see cref="Anim2D.Fonts"/>).
+        /// </summary>
+        public readonly Dictionary<string, string> FontFiles = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, Font> Fonts = new(StringComparer.Ordinal);
         /// <summary>The size physics forces are measured in, so a character loaded bigger or smaller moves the same.</summary>
         public float ReferenceScale = 100f;
         /// <summary>Other skeletons shown inside slots (<see cref="NestedSkeletonAttachment"/>), by name. Filled by the game.</summary>

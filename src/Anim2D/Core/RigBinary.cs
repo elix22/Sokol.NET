@@ -109,6 +109,9 @@ namespace Anim2D
                         case ShapeAttachment sh:
                             o.U8(13); o.Str(sh.Name, st); WriteShape(o, sh);
                             break;
+                        case TextAttachment tx:
+                            o.U8(14); o.Str(tx.Name, st); WriteText(o, tx, st);
+                            break;
                         case PointAttachment pt:
                             o.U8(5); o.Str(pt.Name, st); o.F32(pt.X); o.F32(pt.Y); o.F32(pt.Rotation);
                             break;
@@ -241,6 +244,7 @@ namespace Anim2D
             WriteDataModels(o, d, st);
             WriteDataExtras(o, d, st);
             WriteListenerExtras(o, d);
+            WriteFonts(o, d, st);
         }
 
         static void WriteSeq(Out o, Sequence? seq)
@@ -249,7 +253,7 @@ namespace Anim2D
             o.U8(1); o.U32((uint)seq.Regions.Length); o.I32(seq.Start); o.I32(seq.Digits); o.I32(seq.SetupIndex);
         }
 
-        enum TL : byte { Bone, Inherit, Color, Attachment, DrawOrder, Event, Deform, Sequence, Constraint, PhysicsReset, Nested, DrawOrderGroup, Solo, Shape, ShapePath }
+        enum TL : byte { Bone, Inherit, Color, Attachment, DrawOrder, Event, Deform, Sequence, Constraint, PhysicsReset, Nested, DrawOrderGroup, Solo, Shape, ShapePath, Text }
 
         static void WriteTimeline(Out o, Timeline t, SkeletonData d, StringTable st, Dictionary<Attachment, (int skin, int slot, string name)> owners)
         {
@@ -283,6 +287,15 @@ namespace Anim2D
                     o.U32((uint)sk); o.U32((uint)sl); o.Str(nm, st);
                     o.U8((byte)sh.Property); o.U32((uint)sh.Index);
                     WriteCurveKeys(o, sh);
+                    break;
+                }
+                case TextTimeline tt:
+                {
+                    o.U8((byte)TL.Text);
+                    var (sk, sl, nm) = owners[tt.Attachment];
+                    o.U32((uint)sk); o.U32((uint)sl); o.Str(nm, st);
+                    o.U8((byte)tt.Property); o.U32((uint)tt.Modifier);
+                    WriteCurveKeys(o, tt);
                     break;
                 }
                 case ShapePathTimeline sp:
@@ -550,6 +563,8 @@ namespace Anim2D
                         foreach (var c in shape.Contours) if (!c.ValidWeights(d.Bones.Count)) throw new InvalidDataException("damaged shape weights");
                         result = shape;
                     }
+                    else if (type == 14)
+                        result = ReadText(ref r, r.Str() ?? placeholder);
                     else if (type == 5)
                         result = new PointAttachment(r.Str() ?? placeholder) { X = r.F32(), Y = r.F32(), Rotation = r.F32() };
                     else if (type is 9 or 10)
@@ -718,6 +733,7 @@ namespace Anim2D
             if (r.Left >= 4) ReadDataModels(ref r, d);
             if (r.Left >= 4) ReadDataExtras(ref r, d);
             if (r.Left >= 4) ReadListenerExtras(ref r, d);
+            if (r.Left >= 4) ReadFonts(ref r, d);
             foreach (var a in d.Animations)
                 foreach (var t in a.Timelines)
                     if (t is SoloTimeline sol && (sol.SoloIndex < 0 || sol.SoloIndex >= d.Solos.Count)) throw new InvalidDataException("damaged solo key");
@@ -890,6 +906,19 @@ namespace Anim2D
                         throw new InvalidDataException("damaged shape timeline");
                     int n = r.KeyCount();
                     var t = new ShapeTimeline(n, att.slot, shape, (ShapeProperty)prop, (int)index);
+                    ReadCurveKeys(ref r, t, n);
+                    return t;
+                }
+                case TL.Text:
+                {
+                    var att = OwnedAttachment(ref r, d);
+                    if (att.att is not TextAttachment text) throw new InvalidDataException("text keys on a non-text");
+                    byte prop = r.U8();
+                    uint mod = r.U32();
+                    if (prop > (byte)TextProperty.ModifierTint || TextChannels.Start(text, (TextProperty)prop, (int)Math.Min(mod, int.MaxValue)) < 0)
+                        throw new InvalidDataException("damaged text timeline");
+                    int n = r.KeyCount();
+                    var t = new TextTimeline(n, att.slot, text, (TextProperty)prop, (int)mod);
                     ReadCurveKeys(ref r, t, n);
                     return t;
                 }

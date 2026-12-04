@@ -59,6 +59,8 @@ namespace Anim2D
         Shape,
         /// <summary>A shape's knots (<see cref="ShapePathTimeline"/>); target = slot.</summary>
         ShapePath,
+        /// <summary>A text's opacity or a modifier's number (<see cref="TextTimeline"/>); target = slot | setting &lt;&lt; 20 | modifier &lt;&lt; 24.</summary>
+        Text,
     }
 
     public abstract class Timeline

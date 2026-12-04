@@ -41,7 +41,7 @@ namespace Anim2D
                 {
                     var b = new BindingData { Value = r.Str() ?? "" };
                     byte t = r.U8();
-                    if (t > (byte)BindingTarget.ListSize) throw new InvalidDataException("damaged binding");
+                    if (t > (byte)BindingTarget.SlotText) throw new InvalidDataException("damaged binding");
                     b.Target = (BindingTarget)t; b.Name = r.Str() ?? "";
                     byte s = r.U8();
                     if (s > (byte)ConstraintValue.Distance) throw new InvalidDataException("damaged binding");

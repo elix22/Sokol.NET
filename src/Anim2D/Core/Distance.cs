@@ -153,6 +153,7 @@ namespace Anim2D
                             break;
                         case PointAttachment pt: pt.X *= s; pt.Y *= s; break;
                         case ShapeAttachment sh: sh.Scale(s); break;
+                        case TextAttachment tx: tx.Scale(s); break;
                         case NestedSkeletonAttachment ns: ns.X *= s; ns.Y *= s; ns.ScaleX *= s; ns.ScaleY *= s; break;
                     }
                 }
