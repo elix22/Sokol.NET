@@ -58,6 +58,32 @@ namespace Anim2D
             foreach (var a in actions) { o.U8((byte)a.Kind); o.Str(a.Name, st); o.F32(a.Number); o.U8(a.Boolean ? (byte)1 : (byte)0); }
         }
 
+        // After the data model extras (older files end before it): each listener's button and phase, in listener order.
+        static void WriteListenerExtras(Out o, SkeletonData d)
+        {
+            o.U32((uint)d.StateMachines.Count);
+            foreach (var m in d.StateMachines)
+            {
+                o.U32((uint)m.Listeners.Count);
+                foreach (var l in m.Listeners) { o.U8((byte)l.Button); o.U8(l.Capture ? (byte)1 : (byte)0); }
+            }
+        }
+
+        static void ReadListenerExtras(ref In r, SkeletonData d)
+        {
+            if (r.Count() != d.StateMachines.Count) throw new InvalidDataException("damaged listener extras");
+            foreach (var m in d.StateMachines)
+            {
+                if (r.Count() != m.Listeners.Count) throw new InvalidDataException("damaged listener extras");
+                foreach (var l in m.Listeners)
+                {
+                    byte b = r.U8();
+                    if (b > (byte)PointerButton.Middle) throw new InvalidDataException("damaged listener");
+                    l.Button = (PointerButton)b; l.Capture = r.U8() != 0;
+                }
+            }
+        }
+
         static void ReadStateMachines(ref In r, SkeletonData d)
         {
             AnimationData? Anim(int i) => i < 0 ? null : i < d.Animations.Count ? d.Animations[i] : throw new InvalidDataException("damaged state machine animation");

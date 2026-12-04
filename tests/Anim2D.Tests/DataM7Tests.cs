@@ -360,4 +360,111 @@ public class NestedPointerTests
         Assert.Contains("list/2/picked", m.Events);
         Assert.Equal(StateMachineInstance.PointerResult.Miss, m.Pointer(0, 30, 1, StateMachineInstance.PointerPhase.Down));       // between badges
     }
+
+    // The parent's own hit shape over the first badge (x 0), with a listener of the given phase and button.
+    static (SkeletonInstance s, StateMachineInstance m) WithParentShape(bool capture, PointerButton button, bool blocks = true)
+    {
+        var d = Clickable();
+        d.Slots.Add(new SlotData(1, "cover", d.Bones[0]) { AttachmentName = "cover" });
+        var shape = new HitShapeAttachment("cover");
+        shape.SetShape(HitShapeKind.Rectangle, 0, 0, 30, 30, 0);
+        d.DefaultSkin!.Set(1, "cover", shape);
+        var l = new ListenerData { Target = "cover", Kind = ListenerKind.Click, Capture = capture, Button = button, Blocks = blocks };
+        l.Actions.Add(new ActionData { Kind = Anim2D.ActionKind.Event, Name = "cover" });
+        d.StateMachines[0].Listeners.Add(l);
+        var s = new SkeletonInstance(d);
+        var m = new StateMachineInstance(s, d.StateMachines[0]);
+        m.Bound = new DataInstance(s, d.DataModels[1], new[] { m });
+        m.Update(1 / 60f); m.Update(1 / 60f);
+        return (s, m);
+    }
+
+    static void Click(StateMachineInstance m, float x, float y, PointerButton b = PointerButton.Left)
+    {
+        m.Pointer(0, x, y, StateMachineInstance.PointerPhase.Down, b);
+        m.Pointer(0, x, y, StateMachineInstance.PointerPhase.Up, b);
+        m.Update(1 / 60f);
+    }
+
+    [Fact]
+    public void Bubble_by_default_the_nested_part_hears_the_tap_first_and_keeps_it()
+    {
+        var (_, m) = WithParentShape(capture: false, PointerButton.Any);
+        Click(m, 1, 1);
+        Assert.Contains("list/0/picked", m.Events);
+        Assert.DoesNotContain("cover", m.Events);     // the badge blocks: the parent's shape under it does not hear it
+    }
+
+    [Fact]
+    public void A_capture_listener_hears_the_tap_first_and_keeps_it_from_the_nested_part()
+    {
+        var (_, m) = WithParentShape(capture: true, PointerButton.Any);
+        Click(m, 1, 1);
+        Assert.Contains("cover", m.Events);
+        Assert.DoesNotContain("list/0/picked", m.Events);
+        var (_, open) = WithParentShape(capture: true, PointerButton.Any, blocks: false);   // a capture listener that lets it through
+        Click(open, 1, 1);
+        Assert.Contains("cover", open.Events);
+        Assert.Contains("list/0/picked", open.Events);
+    }
+
+    [Fact]
+    public void A_listener_for_one_mouse_button_ignores_the_others()
+    {
+        var (_, m) = WithParentShape(capture: true, PointerButton.Right);
+        Click(m, 1, 1, PointerButton.Left);
+        Assert.DoesNotContain("cover", m.Events);
+        Assert.Contains("list/0/picked", m.Events);   // the right-button listener did not capture a left click
+        Click(m, 1, 1, PointerButton.Right);
+        Assert.Contains("cover", m.Events);
+    }
+
+    [Fact]
+    public void Conditions_test_the_view_size_and_bone_and_slot_properties()
+    {
+        var d = new SkeletonData();
+        d.Bones.Add(new BoneData(0, "root", null));
+        d.Bones.Add(new BoneData(1, "head", d.Bones[0]));
+        d.Slots.Add(new SlotData(0, "ring", d.Bones[0]));
+        var machine = new StateMachineData("m");
+        var layer = new LayerData("l");
+        layer.States.Add(new StateData("Entry", StateKind.Entry));
+        layer.States.Add(new StateData("Wide", StateKind.Animation));
+        layer.States.Add(new StateData("Tilted", StateKind.Animation));
+        var wide = new TransitionData { To = 1 };
+        wide.Conditions.Add(new ConditionData { Value = "@width", Op = ConditionOp.Greater, Number = 800 });
+        layer.States[0].Transitions.Add(wide);
+        var tilt = new TransitionData { To = 2 };
+        tilt.Conditions.Add(new ConditionData { Value = "@bone.head.rotation", Op = ConditionOp.Greater, Number = 30 });
+        tilt.Conditions.Add(new ConditionData { Value = "@slot.ring.alpha", Op = ConditionOp.GreaterOrEqual, Number = 1 });
+        layer.States[1].Transitions.Add(tilt);
+        machine.Layers.Add(layer);
+        d.StateMachines.Add(machine);
+        var s = new SkeletonInstance(d);
+        var m = new StateMachineInstance(s, machine);
+        m.SetViewSize(640, 360);
+        m.Update(0.1f);
+        Assert.Equal("Entry", m.CurrentState(0));
+        m.SetViewSize(1024, 600);
+        m.Update(0.1f);
+        Assert.Equal("Wide", m.CurrentState(0));
+        s.Bones[1].Pose.Rotation = 45;          // set by the game or a listener: persists, nothing animates it here
+        m.Update(0.1f); m.Update(0.1f);
+        Assert.Equal("Tilted", m.CurrentState(0));
+    }
+
+    [Fact]
+    public void Listener_buttons_phases_and_graph_places_save_and_load_in_both_file_kinds()
+    {
+        var d = Clickable();
+        d.StateMachines[0].Listeners.Add(new ListenerData { Target = "list", Kind = ListenerKind.Down, Button = PointerButton.Middle, Capture = true });
+        d.StateMachines[0].Layers[0].States[0].GraphX = -120; d.StateMachines[0].Layers[0].States[0].GraphY = 40;
+        foreach (var (back, file) in new[] { (RigJson.Read(RigJson.Write(d)), "json"), (RigBinary.Read(RigBinary.Write(d)), "binary") })
+        {
+            var l = back.StateMachines[0].Listeners[0];
+            Assert.Equal(PointerButton.Middle, l.Button);
+            Assert.True(l.Capture);
+            if (file == "json") Assert.Equal(-120, back.StateMachines[0].Layers[0].States[0].GraphX);   // editor layout: project file only
+        }
+    }
 }

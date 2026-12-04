@@ -13,6 +13,7 @@ namespace Anim2D
         static readonly string[] Ops = { "==", "!=", "<", "<=", ">", ">=", "true", "false", "triggered" };
         static readonly string[] ActionKinds = { "setNumber", "setBoolean", "fire", "event", "moveBoneToPointer" };
         static readonly string[] ListenerKinds = { "enter", "exit", "move", "down", "up", "click", "dragStart", "drag", "dragEnd" };
+        static readonly string[] Buttons = { "any", "left", "right", "middle" };
         static readonly string[] Eases = { "linear", "smooth", "easeIn", "easeOut" };
 
         static T Pick<T>(string[] names, string? s, string what) where T : struct, Enum
@@ -42,6 +43,7 @@ namespace Anim2D
                         var s = new StateData(Str(se, "name") ?? "state", Pick<StateKind>(StateKinds, Str(se, "kind") ?? "animation", "state kind"))
                         {
                             Speed = Float(se, "speed", 1), Loop = Bool(se, "loop", true), XValue = Str(se, "x"), YValue = Str(se, "y"),
+                            GraphX = Float(se, "graphX", 0), GraphY = Float(se, "graphY", 0),
                         };
                         if (Str(se, "animation") is string an) s.Animation = Anim(an);
                         if (se.TryGetProperty("points", out var pts))
@@ -89,6 +91,7 @@ namespace Anim2D
                     var l = new ListenerData
                     {
                         Target = Str(le, "target") ?? "", Kind = Pick<ListenerKind>(ListenerKinds, Str(le, "on") ?? "click", "listener"), Blocks = Bool(le, "blocks", true),
+                        Button = Pick<PointerButton>(Buttons, Str(le, "button") ?? "any", "button"), Capture = Bool(le, "capture", false),
                     };
                     if (data.FindSlot(l.Target) == null) throw new InvalidDataException($"state machine '{m.Name}': a listener names no slot '{l.Target}'");
                     ReadActions(le, "actions", l.Actions);
@@ -134,6 +137,7 @@ namespace Anim2D
                     {
                         w.WriteStartObject();
                         w.WriteString("name", s.Name); w.WriteString("kind", StateKinds[(int)s.Kind]);
+                        Num(w, "graphX", s.GraphX, 0); Num(w, "graphY", s.GraphY, 0);
                         if (s.Animation != null) w.WriteString("animation", s.Animation.Name);
                         Num(w, "speed", s.Speed, 1);
                         if (!s.Loop) w.WriteBoolean("loop", false);
@@ -197,6 +201,8 @@ namespace Anim2D
                     {
                         w.WriteStartObject(); w.WriteString("target", l.Target); w.WriteString("on", ListenerKinds[(int)l.Kind]);
                         if (!l.Blocks) w.WriteBoolean("blocks", false);
+                        if (l.Button != PointerButton.Any) w.WriteString("button", Buttons[(int)l.Button]);
+                        if (l.Capture) w.WriteBoolean("capture", true);
                         WriteActions(w, "actions", l.Actions);
                         w.WriteEndObject();
                     }

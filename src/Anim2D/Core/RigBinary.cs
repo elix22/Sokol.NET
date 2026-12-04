@@ -237,6 +237,7 @@ namespace Anim2D
             WriteStateMachines(o, d, st);
             WriteDataModels(o, d, st);
             WriteDataExtras(o, d, st);
+            WriteListenerExtras(o, d);
         }
 
         static void WriteSeq(Out o, Sequence? seq)
@@ -677,6 +678,7 @@ namespace Anim2D
             if (r.Left >= 4) ReadStateMachines(ref r, d);
             if (r.Left >= 4) ReadDataModels(ref r, d);
             if (r.Left >= 4) ReadDataExtras(ref r, d);
+            if (r.Left >= 4) ReadListenerExtras(ref r, d);
             foreach (var a in d.Animations)
                 foreach (var t in a.Timelines)
                     if (t is SoloTimeline sol && (sol.SoloIndex < 0 || sol.SoloIndex >= d.Solos.Count)) throw new InvalidDataException("damaged solo key");

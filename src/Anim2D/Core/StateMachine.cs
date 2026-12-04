@@ -69,7 +69,10 @@ namespace Anim2D
 
     public sealed class StateData
     {
-        public readonly string Name;
+        /// <summary>The state's name (the editor renames it; transitions refer to states by index).</summary>
+        public string Name;
+        /// <summary>Where the editor's graph shows the state (editor layout only: project file, not the game data file).</summary>
+        public float GraphX, GraphY;
         public StateKind Kind;
         public AnimationData? Animation;
         public float Speed = 1;
@@ -103,6 +106,9 @@ namespace Anim2D
 
     public enum ListenerKind : byte { Enter, Exit, Move, Down, Up, Click, DragStart, Drag, DragEnd }
 
+    /// <summary>Which mouse button a listener answers (touch is Left). Enter, exit and move answer any.</summary>
+    public enum PointerButton : byte { Any, Left, Right, Middle }
+
     /// <summary>
     /// Runs actions when a pointer does something on a hit shape (named by its slot). A listener that blocks makes the
     /// game's pointer call answer "blocked", so what lies behind the character is not touched too.
@@ -112,6 +118,10 @@ namespace Anim2D
         public string Target = "";
         public ListenerKind Kind;
         public bool Blocks = true;
+        /// <summary>Down, up, click and drag listeners: only for this button.</summary>
+        public PointerButton Button = PointerButton.Any;
+        /// <summary>Capture phase: runs before the machines of nested parts hear the pointer, and a blocking one keeps it from them.</summary>
+        public bool Capture;
         public readonly List<ActionData> Actions = new();
     }
 
@@ -157,6 +167,30 @@ namespace Anim2D
             public TransitionData? Transition;
         }
         readonly LayerState[] _layers;
+        readonly List<(Value value, Func<float> get)> _properties = new();
+        float _viewWidth, _viewHeight;
+
+        /// <summary>The size of the view the character is shown in, for conditions on "@width" and "@height".</summary>
+        public void SetViewSize(float width, float height) { _viewWidth = width; _viewHeight = height; }
+
+        Func<float>? Property(string name)
+        {
+            if (name == "@width") return () => _viewWidth;
+            if (name == "@height") return () => _viewHeight;
+            var parts = name.Split('.');
+            if (parts.Length != 3) return null;
+            if (parts[0] == "@bone" && Skeleton.FindBone(parts[1]) is { } b)
+                return parts[2] switch
+                {
+                    "x" => () => b.Pose.X, "y" => () => b.Pose.Y, "rotation" => () => b.Pose.Rotation,
+                    "scaleX" => () => b.Pose.ScaleX, "scaleY" => () => b.Pose.ScaleY,
+                    "worldX" => () => b.WorldX, "worldY" => () => b.WorldY,
+                    _ => null,
+                };
+            if (parts[0] == "@slot" && Skeleton.FindSlot(parts[1]) is { } sl)
+                return parts[2] switch { "alpha" => () => sl.Color.A, "red" => () => sl.Color.R, "green" => () => sl.Color.G, "blue" => () => sl.Color.B, _ => null };
+            return null;
+        }
         readonly Random _random;
         bool _started;
 
@@ -165,6 +199,18 @@ namespace Anim2D
             Skeleton = skeleton; Data = data;
             _random = new Random(seed);
             foreach (var v in data.Values) _values[v.Name] = new Value { Kind = v.Kind, Number = v.Number, Boolean = v.Boolean };
+            // Conditions may test "@width" / "@height" (set by the game, SetViewSize) or a bone or slot property
+            // ("@bone.head.rotation", "@slot.ring.alpha"): each becomes a number value read once per update.
+            foreach (var layer in data.Layers)
+                foreach (var st in layer.States)
+                    foreach (var t in st.Transitions)
+                        foreach (var c in t.Conditions)
+                            if (c.Value.StartsWith('@') && !_values.ContainsKey(c.Value) && Property(c.Value) is { } get)
+                            {
+                                var v = new Value { Kind = ValueKind.Number };
+                                _values[c.Value] = v;
+                                _properties.Add((v, get));
+                            }
             _layers = new LayerState[data.Layers.Count];
             for (int i = 0; i < _layers.Length; i++) _layers[i] = new LayerState();
             skeleton.Tracks.EventFired += (_, e) => Events.Add(e.Data.Name);
@@ -180,6 +226,12 @@ namespace Anim2D
         public void Fire(string name) { if (_values.TryGetValue(name, out var v)) v.Triggered = true; }
 
         /// <summary>The state a layer is in (its name), or null before the first update.</summary>
+        /// <summary>The transition a layer is mixing through now, or null.</summary>
+        public TransitionData? ActiveTransition(int layer) => _layers[layer].TransitionLeft > 0 ? _layers[layer].Transition : null;
+
+        /// <summary>Seconds the layer has been in its current state.</summary>
+        public float TimeInState(int layer) => _layers[layer].StateTime;
+
         public string? CurrentState(int layer) =>
             _layers[layer].Current < 0 ? null : Data.Layers[layer].States[_layers[layer].Current].Name;
 
@@ -197,6 +249,7 @@ namespace Anim2D
             // Events fired by pointers since the last update are reported with this one.
             Events.AddRange(_pointerEvents);
             _pointerEvents.Clear();
+            for (int i = 0; i < _properties.Count; i++) _properties[i].value.Number = _properties[i].get();
             for (int l = 0; l < _layers.Length; l++)
             {
                 var ls = _layers[l];
@@ -348,7 +401,7 @@ namespace Anim2D
         public enum PointerResult : byte { Miss, Hit, Blocked }
 
         sealed class Finger { public string? Hover, Pressed; public bool Dragging; public float DownX, DownY; }
-        readonly Dictionary<int, Finger> _fingers = new();
+        readonly Dictionary<int, Finger> _fingers = new(), _captureFingers = new();
         readonly List<string> _pointerEvents = new();
         bool _inPointer;
         readonly SkeletonHits _hits = new();
@@ -360,51 +413,38 @@ namespace Anim2D
         /// A pointer (world units, as the character is drawn; one id per finger). Runs the listeners it sets off and
         /// says whether it touched one (and whether that one blocks).
         /// </summary>
-        public PointerResult Pointer(int finger, float x, float y, PointerPhase phase)
+        public PointerResult Pointer(int finger, float x, float y, PointerPhase phase) => Pointer(finger, x, y, phase, PointerButton.Left);
+
+        /// <summary>As <see cref="Pointer(int, float, float, PointerPhase)"/>, for a mouse button (touch is Left).</summary>
+        public PointerResult Pointer(int finger, float x, float y, PointerPhase phase, PointerButton button)
         {
-            // The machines of nested parts (each copy of a repeated part too) hear the pointer first; one that blocks it
-            // keeps it from this machine's own shapes.
-            var nested = PointerNested(finger, x, y, phase);
-            if (Data.Listeners.Count == 0) return nested;
-            if (!_fingers.TryGetValue(finger, out var f)) _fingers[finger] = f = new Finger();
-            _px = x; _py = y;
-            _hits.Update(Skeleton);
-            string? at = phase == PointerPhase.Cancel || nested == PointerResult.Blocked ? null : _hits.HitTest(x, y)?.slot.Data.Name;
-            void Fire(string? target, ListenerKind kind)
+            bool own = Data.Listeners.Count > 0;
+            string? hit = null;
+            if (own)
             {
-                if (target == null) return;
-                _inPointer = true;
-                foreach (var l in Data.Listeners)
-                    if (l.Kind == kind && l.Target == target) Run(l.Actions);
-                _inPointer = false;
+                if (!_fingers.TryGetValue(finger, out _)) _fingers[finger] = new Finger();
+                if (!_captureFingers.TryGetValue(finger, out _)) _captureFingers[finger] = new Finger();
+                _px = x; _py = y;
+                _hits.Update(Skeleton);
+                hit = phase == PointerPhase.Cancel ? null : _hits.HitTest(x, y)?.slot.Data.Name;
             }
-            if (at != f.Hover) { Fire(f.Hover, ListenerKind.Exit); Fire(at, ListenerKind.Enter); f.Hover = at; }
-            switch (phase)
+            // Capture phase: this machine's capture listeners first; a blocking one under the pointer keeps it from the
+            // nested parts. Each phase keeps its own state of the finger (what it hovers and pressed).
+            bool captured = false;
+            if (own && HasCapture())
             {
-                case PointerPhase.Down:
-                    f.Pressed = at; f.Dragging = false; f.DownX = x; f.DownY = y;
-                    Fire(at, ListenerKind.Down);
-                    break;
-                case PointerPhase.Move:
-                    if (f.Pressed != null)
-                    {
-                        float dx = x - f.DownX, dy = y - f.DownY;
-                        if (!f.Dragging && dx * dx + dy * dy > DragThreshold * DragThreshold) { f.Dragging = true; Fire(f.Pressed, ListenerKind.DragStart); }
-                        if (f.Dragging) Fire(f.Pressed, ListenerKind.Drag);
-                    }
-                    Fire(at, ListenerKind.Move);
-                    break;
-                case PointerPhase.Up:
-                    Fire(at, ListenerKind.Up);
-                    if (f.Dragging) Fire(f.Pressed, ListenerKind.DragEnd);
-                    else if (f.Pressed != null && f.Pressed == at) Fire(at, ListenerKind.Click);
-                    f.Pressed = null; f.Dragging = false;
-                    break;
-                case PointerPhase.Cancel:
-                    if (f.Dragging) Fire(f.Pressed, ListenerKind.DragEnd);
-                    _fingers.Remove(finger);
-                    break;
+                Pass(_captureFingers[finger], hit, phase, x, y, button, capture: true, commit: true);
+                if (hit != null)
+                    foreach (var l in Data.Listeners)
+                        if (l.Capture && l.Blocks && l.Target == hit && (l.Button == PointerButton.Any || l.Button == button)) { captured = true; break; }
             }
+            // The machines of nested parts (each copy of a repeated part too) hear it next; one that blocks it keeps it
+            // from this machine's own shapes.
+            var nested = captured ? PointerResult.Miss : PointerNested(finger, x, y, phase, button);
+            if (!own) return nested;
+            string? at = nested == PointerResult.Blocked && !captured ? null : hit;
+            Pass(_fingers[finger], at, phase, x, y, button, capture: false, commit: true);
+            if (phase == PointerPhase.Cancel) { _fingers.Remove(finger); _captureFingers.Remove(finger); }
             // The answer is about what is under the pointer now: blocked when a listener of that shape blocks, else a hit
             // when there is a shape at all (leaving another shape does not block this one).
             if (at == null) return nested;
@@ -412,7 +452,54 @@ namespace Anim2D
             return PointerResult.Hit;
         }
 
-        PointerResult PointerNested(int finger, float x, float y, PointerPhase phase)
+        bool HasCapture() { foreach (var l in Data.Listeners) if (l.Capture) return true; return false; }
+
+        /// <summary>One phase: the listener kinds this pointer sets off, run for the listeners of that phase and button.</summary>
+        void Pass(Finger f, string? at, PointerPhase phase, float x, float y, PointerButton button, bool capture, bool commit)
+        {
+            string? hover = f.Hover, pressed = f.Pressed;
+            bool dragging = f.Dragging;
+            float downX = f.DownX, downY = f.DownY;
+            void Fire(string? target, ListenerKind kind)
+            {
+                if (target == null) return;
+                bool buttoned = kind is not (ListenerKind.Enter or ListenerKind.Exit or ListenerKind.Move);
+                _inPointer = true;
+                foreach (var l in Data.Listeners)
+                    if (l.Kind == kind && l.Target == target && l.Capture == capture && (!buttoned || l.Button == PointerButton.Any || l.Button == button))
+                        Run(l.Actions);
+                _inPointer = false;
+            }
+            if (at != hover) { Fire(hover, ListenerKind.Exit); Fire(at, ListenerKind.Enter); hover = at; }
+            switch (phase)
+            {
+                case PointerPhase.Down:
+                    pressed = at; dragging = false; downX = x; downY = y;
+                    Fire(at, ListenerKind.Down);
+                    break;
+                case PointerPhase.Move:
+                    if (pressed != null)
+                    {
+                        float dx = x - downX, dy = y - downY;
+                        if (!dragging && dx * dx + dy * dy > DragThreshold * DragThreshold) { dragging = true; Fire(pressed, ListenerKind.DragStart); }
+                        if (dragging) Fire(pressed, ListenerKind.Drag);
+                    }
+                    Fire(at, ListenerKind.Move);
+                    break;
+                case PointerPhase.Up:
+                    Fire(at, ListenerKind.Up);
+                    if (dragging) Fire(pressed, ListenerKind.DragEnd);
+                    else if (pressed != null && pressed == at) Fire(at, ListenerKind.Click);
+                    pressed = null; dragging = false;
+                    break;
+                case PointerPhase.Cancel:
+                    if (dragging) Fire(pressed, ListenerKind.DragEnd);
+                    break;
+            }
+            if (commit) { f.Hover = hover; f.Pressed = pressed; f.Dragging = dragging; f.DownX = downX; f.DownY = downY; }
+        }
+
+        PointerResult PointerNested(int finger, float x, float y, PointerPhase phase, PointerButton button)
         {
             var result = PointerResult.Miss;
             var order = Skeleton.DrawOrder;
@@ -420,8 +507,8 @@ namespace Anim2D
             {
                 var slot = order[i];
                 if (slot.Repeating)
-                    for (int k = slot.Repeats.Count - 1; k >= 0; k--) result = Max(result, slot.Repeats[k].Machine?.Pointer(finger, x, y, phase));
-                else result = Max(result, slot.Part?.Machine?.Pointer(finger, x, y, phase));
+                    for (int k = slot.Repeats.Count - 1; k >= 0; k--) result = Max(result, slot.Repeats[k].Machine?.Pointer(finger, x, y, phase, button));
+                else result = Max(result, slot.Part?.Machine?.Pointer(finger, x, y, phase, button));
             }
             return result;
             static PointerResult Max(PointerResult a, PointerResult? b) => b is { } r && r > a ? r : a;
