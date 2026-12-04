@@ -1,0 +1,23 @@
+{
+  "format": "anim2d-pages",
+  "version": 1,
+  "minReader": 1,
+  "pages": [
+    {
+      "image": "photo.png",
+      "width": 256,
+      "height": 256,
+      "premultiplied": false,
+      "filter": "linear",
+      "regions": [
+        {
+          "name": "image",
+          "x": 2,
+          "y": 2,
+          "w": 240,
+          "h": 160
+        }
+      ]
+    }
+  ]
+}

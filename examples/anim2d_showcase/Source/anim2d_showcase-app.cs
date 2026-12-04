@@ -29,9 +29,10 @@ public static unsafe class Anim2dShowcaseApp
         new(8,  "Lists and parts",  "M7",  "A team repeated from a list: each card a nested part with its own state machine and data (picture, bar, stars made as text); tap a card, + or −"),
         new(9,  "Vector",           "M8",  "A landscape of vector shapes: gradients, a soft glow, curved paths, dashes, a trimmed ring, shapes on turning bones"),
         new(10, "Crowd (stress)",   "M8",  "Many characters and vector props in one scene, as a game has: add more and watch the frame time"),
-        new(11, "Text",             "M9",  "Hebrew, Arabic and English paragraphs, animated letters, text on a path"),
-        new(12, "Layout",           "M10", "A scrolling list and a card that fits a phone and a tablet"),
-        new(13, "Scripting",        "M11", "A part driven by a C# script hook"),
+        new(11, "Drawings (SVG)",   "M8",  "Drawings imported from SVG files: a blurred belly, colours from a style sheet, 303 shapes, a clip path, an embedded photo - all moving; add more and watch the frame time"),
+        new(12, "Text",             "M9",  "Hebrew, Arabic and English paragraphs, animated letters, text on a path"),
+        new(13, "Layout",           "M10", "A scrolling list and a card that fits a phone and a tablet"),
+        new(14, "Scripting",        "M11", "A part driven by a C# script hook"),
     };
 
     static sg_pass_action _passAction;
@@ -59,9 +60,12 @@ public static unsafe class Anim2dShowcaseApp
         [8] = () => new TeamScene(),
         [9] = () => new VectorScene(),
         [10] = () => new CrowdScene(),
+        [11] = () => new DrawingsScene(),
     };
     static readonly System.Collections.Generic.Dictionary<int, IShowcaseScene> _opened = new();
     static IShowcaseScene? _live;
+    /// <summary>The open scene has loaded (or none is open): for the test hook's frame-time window.</summary>
+    internal static bool LiveReady => _live == null || _live.Ready;
     static Panel? _livePage;
     static Panel? _liveControls;
     static Label? _liveStatus;

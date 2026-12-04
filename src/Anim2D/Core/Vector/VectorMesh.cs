@@ -215,7 +215,8 @@ namespace Anim2D
             }
             foreach (var s in shape.Strokes)
             {
-                if (!s.Visible || s.Width <= 0) continue;
+                // thinner than a quarter pixel at this size: it would add next to nothing (it comes back when zoomed in)
+                if (!s.Visible || s.Width < px * 0.25f) continue;
                 int start = VertexCount;
                 var parts = lines;
                 if (s.TrimStart > 0 || s.TrimEnd < 1 || s.TrimOffset != 0) parts = Trim(parts, s.TrimStart, s.TrimEnd, s.TrimOffset);
@@ -323,8 +324,8 @@ namespace Anim2D
 
         void Fill(List<(List<Vector2> pts, bool closed)> lines, FillRule rule, float fringe)
         {
-            Inside(lines, rule);
-            AddFringe(lines, rule, fringe);
+            int corners = Inside(lines, rule);
+            AddFringe(lines, rule, fringe, corners);
         }
 
         // A Gaussian's coverage at -2, -1, 0, 1, 2 sigma from the outline (outwards): the blurred edge's rings.
@@ -372,15 +373,19 @@ namespace Anim2D
             }
         }
 
-        /// <summary>The filled inside, without the smooth edge.</summary>
-        void Inside(List<(List<Vector2> pts, bool closed)> lines, FillRule rule)
+        /// <summary>
+        /// The filled inside, without the smooth edge. Returns the first of the outline's own corner vertices when the
+        /// fill is made of them (one simple outline: the smooth edge then shares them), else -1.
+        /// </summary>
+        int Inside(List<(List<Vector2> pts, bool closed)> lines, FillRule rule)
         {
             // One outline that does not cross itself (most shapes): ear clipping, corners shared - far fewer vertices than
             // bands. Holes and self-crossing outlines take the bands, which follow the fill rule.
             if (lines.Count == 1 && lines[0].pts.Count >= 3 && lines[0].pts.Count <= 4000 && Simple(lines[0].pts))
             {
+                int first = VertexCount;
                 EarFill(lines[0].pts);
-                return;
+                return first;
             }
             var edges = new List<Edge>();
             foreach (var (pts, _) in lines)      // a fill closes open paths too
@@ -390,7 +395,7 @@ namespace Anim2D
                     if (MathF.Abs(a.Y - b.Y) < 1e-9f) continue;
                     edges.Add(a.Y < b.Y ? new Edge { X0 = a.X, Y0 = a.Y, X1 = b.X, Y1 = b.Y, Dir = 1 } : new Edge { X0 = b.X, Y0 = b.Y, X1 = a.X, Y1 = a.Y, Dir = -1 });
                 }
-            if (edges.Count < 2) return;
+            if (edges.Count < 2) return -1;
             var ys = new List<float>();
             foreach (var e in edges) { ys.Add(e.Y0); ys.Add(e.Y1); }
             // Crossings make bands too, so inside a band edges keep their order.
@@ -444,10 +449,28 @@ namespace Anim2D
                 last = yb;
             }
             foreach (var kv in open) Trapezoid(edges[kv.Key.l], edges[kv.Key.r], kv.Value, last);
+            return -1;
         }
 
-        void AddFringe(List<(List<Vector2> pts, bool closed)> lines, FillRule rule, float fringe)
+        void AddFringe(List<(List<Vector2> pts, bool closed)> lines, FillRule rule, float fringe, int corners = -1)
         {
+            // One simple outline filled from its own corners: the strip's inner side is those corners (shared).
+            if (corners >= 0 && lines.Count == 1 && lines[0].pts.Count >= 3)
+            {
+                var p = lines[0].pts;
+                float sd = OutwardSide(p, lines, rule);
+                if (sd != 0)
+                {
+                    int m = p.Count, outer = VertexCount;
+                    for (int i = 0; i < m; i++) Add(p[i] + VertexNormal(p[(i + m - 1) % m], p[i], p[(i + 1) % m]) * sd * fringe, 0);
+                    for (int i = 0; i < m; i++)
+                    {
+                        int j = (i + 1) % m;
+                        Tri(corners + i, outer + i, outer + j); Tri(outer + j, corners + j, corners + i);
+                    }
+                    return;
+                }
+            }
             // The smooth edge: a strip from each outline (coverage 1) outwards (coverage 0).
             foreach (var (pts, _) in lines)
             {

@@ -297,4 +297,19 @@ public class SvgTests
         Assert.Equal(2, m.Attachment.ScaleX, 1e-4f); Assert.Equal(-1, m.Attachment.ScaleY, 1e-4f);
         Assert.IsType<RegionAttachment>(r.Data.DefaultSkin!.Get(1, "photo"));
     }
+
+    [Fact]
+    public void A_plain_fill_shares_its_corners_with_its_edge_and_a_sub_quarter_pixel_stroke_is_left_out()
+    {
+        var circle = new ShapeAttachment("c") { Kind = ShapeKind.Ellipse, Width = 100, Height = 100 };
+        circle.Fills.Add(new ShapeFill { Paint = Paint.Solid(Rgba.White) });
+        var m = VectorMesh.Build(circle, 1);
+        int points = VectorMesh.Flatten(circle.Outline()[0], 0.3f).Count;
+        Assert.InRange(m.VertexCount, 2 * points - 2, 2 * points + 2);         // corners + the edge's outer ring
+        Assert.Equal(MathF.PI * 50 * 50, Area(circle), 40f);
+        circle.Strokes.Add(new ShapeStroke { Paint = Paint.Solid(Rgba.Black), Width = 0.2f });
+        circle.Changed();
+        Assert.Equal(m.VertexCount, VectorMesh.Build(circle, 1).VertexCount);   // 0.2 px: left out
+        Assert.True(VectorMesh.Build(circle, 2).VertexCount > 2 * VectorMesh.Flatten(circle.Outline()[0], 0.15f).Count + 2);   // 0.4 px: drawn
+    }
 }

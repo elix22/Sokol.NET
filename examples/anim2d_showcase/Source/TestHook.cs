@@ -157,7 +157,9 @@ static partial class TestHook
     {
         if (!FpsClock.IsRunning) FpsClock.Start();
         double now = FpsClock.Elapsed.TotalSeconds;
-        if (_fpsStart < 0) _fpsStart = now + 2;                    // warm-up: loading, first shape builds
+        // warm-up: 2 s after the scene has loaded (first shape builds), so loading never counts
+        if (_fpsStart < 0 && (Scene == null || _sceneOpened) && Anim2dShowcaseApp.LiveReady) _fpsStart = now + 2;
+        if (_fpsStart < 0) { _lastFrameStart = now; _frameStart = now; return; }
         if (now >= _fpsStart && _alloc0 < 0) { _alloc0 = GC.GetTotalAllocatedBytes(true); _main0 = GC.GetAllocatedBytesForCurrentThread(); _gc0 = GC.CollectionCount(0); }
         if (now >= _fpsStart && _lastFrameStart >= _fpsStart) _intervals.Add((now - _lastFrameStart) * 1000);
         _lastFrameStart = now; _frameStart = now;
