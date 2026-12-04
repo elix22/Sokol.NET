@@ -334,6 +334,18 @@ public class LayoutTests
         Assert.True(bar.Scissor);
         Assert.Equal(-640, bar.ScissorY0, 2); Assert.Equal(-510, bar.ScissorY1, 2);   // the page's bottom, the list's top
         Assert.Equal(10, bar.ScissorX0, 2); Assert.Equal(350, bar.ScissorX1, 2);
+        // the thumb runs along the part in sight (y -510 .. -640), not the whole list: scrolled to the end it sits at the
+        // bottom of what is seen, never below it
+        float Lowest(DrawList dl) { var r = dl.RunSpan[^1]; float m = float.MaxValue; for (int v = r.VertexStart; v < r.VertexStart + 4; v++) m = MathF.Min(m, dl.Vertices[v].Y); return m; }
+        float Highest(DrawList dl) { var r = dl.RunSpan[^1]; float m = float.MinValue; for (int v = r.VertexStart; v < r.VertexStart + 4; v++) m = MathF.Max(m, dl.Vertices[v].Y); return m; }
+        s.Layout.ScrollTo(list, 880 - 300);
+        s.UpdateWorldTransform();
+        draw.Clear(); draw.Add(s);
+        Assert.Equal(-638, Lowest(draw), 1);
+        s.Layout.ScrollTo(list, 0);
+        s.UpdateWorldTransform();
+        draw.Clear(); draw.Add(s);
+        Assert.Equal(-512, Highest(draw), 1);
     }
 
     [Fact]

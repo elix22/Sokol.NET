@@ -117,15 +117,38 @@ namespace Anim2D
                 bool vert = n.Scroll == ScrollAxis.Vertical;
                 float view = vert ? b.Height : b.Width, content = vert ? b.ContentHeight + n.Padding.Y : b.ContentWidth + n.Padding.X;
                 if (content <= view + 0.5f) continue;
-                float len = MathF.Max(view * view / content, 24), travel = view - len;
-                float at = Math.Clamp(sc.Offset / (content - view), 0, 1) * travel;
+                // the part of the box in sight: its own box cut by the boxes around it (a list running past the bottom of
+                // a scrolling page); the bar runs along that part only, so its thumb never slides out of sight
+                ClipChain(skeleton, lay, i);
+                var bone = skeleton.Bones[i];
+                float t0 = 0, t1 = view;
+                if (vert)
+                {
+                    float top = bone.WorldY, bottom = bone.WorldY - bone.D * b.Height;           // the box's top and bottom (world y)
+                    if (MathF.Abs(top - bottom) > 1e-4f)
+                    {
+                        float a = (top - _sy1) / (top - bottom) * b.Height, c = (top - _sy0) / (top - bottom) * b.Height;
+                        t0 = Math.Clamp(MathF.Min(a, c), 0, view); t1 = Math.Clamp(MathF.Max(a, c), 0, view);
+                    }
+                }
+                else
+                {
+                    float left = bone.WorldX, right = bone.WorldX + bone.A * b.Width;
+                    if (MathF.Abs(right - left) > 1e-4f)
+                    {
+                        float a = (_sx0 - left) / (right - left) * b.Width, c = (_sx1 - left) / (right - left) * b.Width;
+                        t0 = Math.Clamp(MathF.Min(a, c), 0, view); t1 = Math.Clamp(MathF.Max(a, c), 0, view);
+                    }
+                }
+                float track = t1 - t0 - 4;                      // 2 units clear of each end
+                if (track < 8) continue;                        // hardly any of it in sight
+                t0 += 2;
+                float len = Math.Clamp(track * view / content, MathF.Min(24, track), track), travel = track - len;
+                float at = t0 + Math.Clamp(sc.Offset / (content - view), 0, 1) * travel;
                 float thick = 4, inset = 3;
                 float x0, y0, x1, y1;
                 if (vert) { x1 = b.Width - inset; x0 = x1 - thick; y0 = at; y1 = at + len; }
                 else { y1 = b.Height - inset; y0 = y1 - thick; x0 = at; x1 = at + len; }
-                // cut by its own box and the boxes around it (a list running past the bottom of a scrolling page)
-                ClipChain(skeleton, lay, i);
-                var bone = skeleton.Bones[i];
                 void P(Span<float> o, int k, float lx, float ly) { o[k] = bone.A * lx + bone.B * -ly + bone.WorldX; o[k + 1] = bone.C * lx + bone.D * -ly + bone.WorldY; }
                 P(pos, 0, x0, y1); P(pos, 2, x1, y1); P(pos, 4, x1, y0); P(pos, 6, x0, y0);
                 float alpha = MathF.Min(1, sc.Shown * 2) * 0.55f;
