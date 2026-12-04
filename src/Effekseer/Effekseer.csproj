@@ -1,0 +1,58 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Sokol.Effekseer: Effekseer particle effects for Sokol.NET (plan M12).
+      ext/effekseer is a submodule of the Effekseer plugin fork (branch sokol-dev): its native library "effekseer" (CI-built,
+      libs/<platform>/...) and its generated bindings (bindings/csharp/Effekseer.cs, class Sokol.Effekseer).
+      This project: the resources Effekseer asks for (EffekseerSystem), effects (EffekseerEffect) and the sokol_gfx
+      renderer of its CPU renderer's output (EffekseerRenderer, shaders/effekseer.glsl).
+    Games take it in with a source glob (as src/Anim2D) plus the bindings file, and the native library per platform
+    (see examples/effekseer_demo).
+  -->
+  <PropertyGroup>
+    <AssemblyName>Sokol.Effekseer</AssemblyName>
+    <RootNamespace>Sokol.Effects</RootNamespace>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <NoWarn>$(NoWarn);CS0169;CS0649</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="obj/**/*.cs" />
+    <Compile Remove="bin/**/*.cs" />
+    <Compile Include="../../ext/effekseer/bindings/csharp/Effekseer.cs" Link="Bindings/Effekseer.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../sokol/sokol.csproj" />
+  </ItemGroup>
+
+  <!-- All-platform shader compile (as src/Anim2D): one sokol-shdc call writes one .cs holding all five back ends; the
+       generated file is committed, so games need no shader step for it. -->
+  <PropertyGroup>
+    <_EfkDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)'))</_EfkDir>
+    <_EfkRoot>$([MSBuild]::NormalizeDirectory('$(_EfkDir)', '..', '..'))</_EfkRoot>
+    <_EfkHost Condition="$([MSBuild]::IsOSPlatform('Windows'))">windows</_EfkHost>
+    <_EfkHost Condition="$([MSBuild]::IsOSPlatform('Linux'))">linux</_EfkHost>
+    <_EfkHost Condition="$([MSBuild]::IsOSPlatform('OSX'))">osx</_EfkHost>
+    <_EfkArch>$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)</_EfkArch>
+    <_EfkShdc>$(_EfkRoot)tools/bin/$(_EfkHost)/$(_EfkArch)/sokol-shdc</_EfkShdc>
+    <_EfkShdc Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(_EfkShdc).exe</_EfkShdc>
+    <_EfkSlang>glsl430:hlsl5:metal_macos:metal_ios:glsl300es</_EfkSlang>
+    <_EfkGlsl>$(_EfkDir)shaders/effekseer.glsl</_EfkGlsl>
+    <_EfkOut>$(_EfkDir)shaders/compiled/effekseer_shader.cs</_EfkOut>
+  </PropertyGroup>
+
+  <Target Name="CompileEffekseerShader" BeforeTargets="BeforeBuild" Inputs="$(_EfkGlsl)" Outputs="$(_EfkOut)">
+    <MakeDir Directories="$(_EfkDir)shaders/compiled" />
+    <Message Text="Compiling Effekseer shader: effekseer.glsl (all platforms)" Importance="high" />
+    <Exec Command="&quot;$(_EfkShdc)&quot; --input &quot;$(_EfkGlsl)&quot; --output &quot;$(_EfkOut)&quot; --module efk --slang &quot;$(_EfkSlang)&quot; --reflection -f sokol_csharp" />
+  </Target>
+
+  <Target Name="CompileShaders" DependsOnTargets="CompileEffekseerShader" />
+
+</Project>
