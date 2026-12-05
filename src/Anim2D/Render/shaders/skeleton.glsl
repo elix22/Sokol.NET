@@ -54,24 +54,33 @@ in vec2 v_world;
 out vec4 frag_color;
 
 // Distances in radii of the light (they stay small: half floats overflow past 65504, a squared world distance would)
+vec3 one_light(vec4 p, vec4 c, vec4 dir)
+{
+    vec2 d = (v_world - p.xy) * p.w;
+    float d2 = dot(d, d);
+    float t = clamp(1.0 - d2, 0.0, 1.0);
+    float fade = mix(t, t * t, c.w);
+    float facing = p.z * inversesqrt(d2 + p.z * p.z + 1e-6);              // light on a flat picture from above
+    float cone = 1.0;
+    if (dir.w > -1.5)
+        cone = smoothstep(dir.w, max(dir.z, dir.w + 1e-3), dot(d, dir.xy) * inversesqrt(d2 + 1e-6));
+    return c.rgb * (fade * facing * cone);
+}
+
+// Each light by a constant index, no loop: the Adreno 308's GLES 3.0 compiler (Huawei AGS-L09, Android 8) ends the
+// whole process when the uniform arrays are indexed by a loop counter
 vec3 lighting()
 {
     vec3 sum = ambient.rgb;
-    int n = int(counts.x + 0.5);
-    for (int i = 0; i < 8; i++)
-    {
-        if (i >= n) break;
-        vec2 d = (v_world - lpos[i].xy) * lpos[i].w;
-        float d2 = dot(d, d);
-        float t = clamp(1.0 - d2, 0.0, 1.0);
-        float fade = mix(t, t * t, lcol[i].w);
-        float h = lpos[i].z;
-        float facing = h * inversesqrt(d2 + h * h + 1e-6);              // light on a flat picture from above
-        float cone = 1.0;
-        if (ldir[i].w > -1.5)
-            cone = smoothstep(ldir[i].w, max(ldir[i].z, ldir[i].w + 1e-3), dot(d, ldir[i].xy) * inversesqrt(d2 + 1e-6));
-        sum += lcol[i].rgb * (fade * facing * cone);
-    }
+    float n = counts.x;
+    if (n > 0.5) sum += one_light(lpos[0], lcol[0], ldir[0]);
+    if (n > 1.5) sum += one_light(lpos[1], lcol[1], ldir[1]);
+    if (n > 2.5) sum += one_light(lpos[2], lcol[2], ldir[2]);
+    if (n > 3.5) sum += one_light(lpos[3], lcol[3], ldir[3]);
+    if (n > 4.5) sum += one_light(lpos[4], lcol[4], ldir[4]);
+    if (n > 5.5) sum += one_light(lpos[5], lcol[5], ldir[5]);
+    if (n > 6.5) sum += one_light(lpos[6], lcol[6], ldir[6]);
+    if (n > 7.5) sum += one_light(lpos[7], lcol[7], ldir[7]);
     return sum;
 }
 
