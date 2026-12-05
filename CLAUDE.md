@@ -207,3 +207,15 @@ When a proper automated test isn't feasible (graphics output, native crashes, pl
 - **Assume a phone-sized logical viewport** (~360 logical px wide, short height) as the baseline. Cap fixed widths so they fit; prefer responsive sizing. Account for DPI scaling (`UiMetrics`) and `#if WEB`/retina differences.
 - When you add rows/fields to an existing screen, **re-check it still fits a phone** — adding content is the most common way a screen silently overflows on mobile (regression).
 - Acceptance for any UI change includes: "renders and is fully reachable/scrollable on a phone-sized screen," verified on at least one real mobile target (Android/iOS) before "done".
+
+### ⛔ 6. MANDATORY: never download binaries without the owner's permission
+
+**No binary, app, tool, installer, SDK, model or archive is downloaded without the owner's explicit permission, asked for
+and given first.** Non-negotiable, on every machine and in every repo.
+
+- This covers `gh release download`, `curl` / `wget` of files, `brew install`, `pip install` / `npm install -g` of tools,
+  disk images, zips, and anything else fetched from the internet to run or to unpack.
+- Use our own prebuilt tools instead: the GameEditor, the builds of our forks under `ext/` (e.g. the Effekseer editor in
+  `ext/effekseer/build-macos-arm64-editor`, live-linked with the GameEditor), `tools/bin`, `~/.sokolnet_config`.
+- If the tool you need cannot be found, **stop and ask the owner where it is**; never fetch a replacement, not even
+  "just to try", not even checksum-verified.
