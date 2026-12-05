@@ -292,6 +292,7 @@ public static unsafe class Anim2dShowcaseApp
         float winW = sapp_widthf() / dpi;
         float winH = sapp_heightf() / dpi;
         _dpi = dpi; _winH = winH;
+        _screen!.PointerScale = dpi;   // touches scaled as the GUI is drawn (Android's input router uses 1 otherwise)
 
         float dt = (float)stm_sec(stm_laptime(ref _lastTime));
         if (dt > 0.1f) dt = 0.1f;   // a long stall (first frame, debugger) is not replayed
