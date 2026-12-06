@@ -307,6 +307,8 @@ namespace GameEditor.Framework.Scripting
         }
 
         private static string N(double v) => double.IsFinite(v) ? v.ToString("R", CultureInfo.InvariantCulture) : "0";
+        // a float as the float's own shortest form (0.6, not the widened double's 0.6000000238418579)
+        private static string N(float v) => float.IsFinite(v) ? v.ToString("R", CultureInfo.InvariantCulture) : "0";
 
         public void Int(string name, int v) => Name(name).Append(v.ToString(CultureInfo.InvariantCulture));
         public void Float(string name, float v) => Name(name).Append(N(v));
