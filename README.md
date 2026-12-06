@@ -18,6 +18,10 @@ Sokol.NET is a comprehensive C# binding and application framework built on top o
 
 Built with Sokol.NET and .NET NativeAOT — one C# codebase running on Android, iOS and the web.
 
+## 🏃 Scamperway — made with Sokol.NET
+
+**[📲 Get it on Google Play](https://play.google.com/store/apps/details?id=com.elialoni.scamperway&pcampaignid=web_share)**
+
 ## 🌐 Live Examples
 
 **[✨ Try all 61 examples in your browser →](https://elix22.github.io/Sokol.NET/)**
