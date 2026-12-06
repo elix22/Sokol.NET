@@ -38,6 +38,46 @@ namespace GameEditor.Framework.Scripting
     [AttributeUsage(AttributeTargets.Field)]
     public sealed class RuntimeAttribute : Attribute { }
 
+    /// <summary>What a <see cref="HandleAttribute"/> lets the 2D Scene view draw and drag.</summary>
+    public enum HandleKind
+    {
+        /// <summary>On a width field, naming its height field: a rectangle at the entity, its edges and corners dragged.</summary>
+        Size,
+        /// <summary>On an x field, naming its y field: an arrow from the entity to the point that far away, its tip dragged.</summary>
+        Offset,
+        /// <summary>On a <c>Vector2[]</c> or <c>List&lt;Vector2&gt;</c> of points measured from the entity: a line through
+        /// them, each point dragged.</summary>
+        Path,
+    }
+
+    /// <summary>Where a <see cref="HandleKind.Size"/> rectangle sits on the entity's position.</summary>
+    public enum HandleAnchor
+    {
+        /// <summary>The position is the rectangle's centre.</summary>
+        Center,
+        /// <summary>The position is the middle of its bottom edge (it stands on the position).</summary>
+        Bottom,
+        /// <summary>The position is its bottom-left corner.</summary>
+        BottomLeft,
+    }
+
+    /// <summary>
+    /// A game component's field that the 2D Scene view draws for the selected entity and lets be dragged (undone as any
+    /// change of the field): <c>[Handle(HandleKind.Size, nameof(Height), Anchor = HandleAnchor.Bottom)] public float Width;</c>.
+    /// Values are in world units, measured from the entity's position (its rotation and scale are not applied). Only the
+    /// editor reads it; a built game ignores it.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Field)]
+    public sealed class HandleAttribute : Attribute
+    {
+        public HandleKind Kind { get; }
+        /// <summary>The pair's second field (the height of a Size, the y of an Offset); empty for a Path.</summary>
+        public string Second { get; }
+        /// <summary>A Size's place on the entity's position.</summary>
+        public HandleAnchor Anchor { get; set; }
+        public HandleAttribute(HandleKind kind, string second = "") { Kind = kind; Second = second; }
+    }
+
     /// <summary>A game's system: one instance while the game plays, called by the engine at fixed places.</summary>
     [AttributeUsage(AttributeTargets.Class)]
     public sealed class GameSystemAttribute : Attribute
