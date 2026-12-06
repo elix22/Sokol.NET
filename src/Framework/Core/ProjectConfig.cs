@@ -38,6 +38,11 @@ namespace GameEditor.Framework.Core
         public bool   HighDpi { get; set; } = true;
         public List<string> Services { get; set; } = new();                    // G9: the game services added (speech, share, ...)
         public Dictionary<string, string> ServiceSettings { get; set; } = new(); // G9: their settings (AdMob ids, product ids, ...)
+        /// <summary>Editor ▸ Run in game: the arguments and environment the editor starts the built game with. Placeholders
+        /// {scene} (the open scene's path below Assets), {sceneName} (its name without extension), {viewX} / {viewY} (the
+        /// Scene view's centre in world units). The game itself never reads them.</summary>
+        public List<string> RunInGameArgs { get; set; } = new();
+        public Dictionary<string, string> RunInGameEnv { get; set; } = new();
         public string EnvironmentAmbientSource { get; set; } = "sky";         // "sky" | "color" | "disabled"
         public string EnvironmentAmbientColor  { get; set; } = "0.1 0.1 0.1"; // "r g b", used by "color"
         public float  EnvironmentAmbientEnergy { get; set; } = 1f;
