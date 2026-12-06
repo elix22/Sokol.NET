@@ -39,7 +39,7 @@ namespace GameEditor.Framework.Assets
             if (ConfigManager.HasProject)
             {
                 // An editor: read again when the file was written since (a clip edited outside, or saved by the editor).
-                string path = System.IO.Path.Combine(ConfigManager.ProjectFolder!, "Assets", key);
+                string path = ConfigManager.AssetFile(key);
                 DateTime written = System.IO.File.Exists(path) ? System.IO.File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
                 if (_clips.TryGetValue(key, out var have) && _written.TryGetValue(key, out var was) && was.Path == path && was.Time == written) return have;
                 _written[key] = (path, written);   // another project's file under the same key: read too
@@ -64,7 +64,7 @@ namespace GameEditor.Framework.Assets
         public static void Saved(string key)
         {
             if (!ConfigManager.HasProject) return;
-            string path = System.IO.Path.Combine(ConfigManager.ProjectFolder!, "Assets", key);
+            string path = ConfigManager.AssetFile(key);
             if (System.IO.File.Exists(path)) _written[key] = (path, System.IO.File.GetLastWriteTimeUtc(path));
         }
 

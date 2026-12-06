@@ -58,7 +58,7 @@ namespace GameEditor.Framework.Assets
         static byte[]? ReadFile(string key)
         {
             if (Reader != null) return Reader(key);
-            string path = System.IO.Path.Combine(ConfigManager.ProjectFolder!, "Assets", key);
+            string path = ConfigManager.AssetFile(key);
             try { return System.IO.File.Exists(path) ? System.IO.File.ReadAllBytes(path) : null; }
             catch (System.IO.IOException) { return null; }
         }

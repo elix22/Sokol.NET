@@ -42,6 +42,10 @@ namespace GameEditor.Framework.Core
         /// {scene} (the open scene's path below Assets), {sceneName} (its name without extension), {viewX} / {viewY} (the
         /// Scene view's centre in world units). The game itself never reads them.</summary>
         public List<string> RunInGameArgs { get; set; } = new();
+        /// <summary>Folders beside Assets (<c>DevAssets</c>) whose files the editor reads and writes under the same keys as
+        /// Assets' own, when Assets has no such file: a game's development files (a test level), which its own build packs
+        /// only into its development builds. The game itself never reads this.</summary>
+        public List<string> ExtraAssetFolders { get; set; } = new();
         public Dictionary<string, string> RunInGameEnv { get; set; } = new();
         public string EnvironmentAmbientSource { get; set; } = "sky";         // "sky" | "color" | "disabled"
         public string EnvironmentAmbientColor  { get; set; } = "0.1 0.1 0.1"; // "r g b", used by "color"

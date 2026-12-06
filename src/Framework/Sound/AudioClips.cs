@@ -85,7 +85,7 @@ namespace GameEditor.Framework.Sound
 
         private static byte[]? ReadProjectFile(string key)
         {
-            string path = System.IO.Path.Combine(ConfigManager.ProjectFolder!, "Assets", key);
+            string path = ConfigManager.AssetFile(key);
             try { return System.IO.File.Exists(path) ? System.IO.File.ReadAllBytes(path) : null; }
             catch (System.IO.IOException) { return null; }
         }

@@ -96,7 +96,7 @@ namespace GameEditor.Framework.Assets
 
         private static string? ReadProjectFile(string key)
         {
-            string path = System.IO.Path.Combine(ConfigManager.ProjectFolder!, "Assets", key);
+            string path = ConfigManager.AssetFile(key);
             try { return System.IO.File.Exists(path) ? System.IO.File.ReadAllText(path) : null; }
             catch (System.IO.IOException) { return null; }
         }

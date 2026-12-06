@@ -20,6 +20,20 @@ namespace GameEditor.Framework.Core
 
         public static bool HasProject => ProjectFolder != null && Config != null;
 
+        /// <summary>The file of a key below Assets in the open project: <c>Assets/key</c>, else the first of
+        /// <see cref="ProjectConfig.ExtraAssetFolders"/> that holds it, else <c>Assets/key</c> (a new file goes there).</summary>
+        public static string AssetFile(string key)
+        {
+            string assets = Path.Combine(ProjectFolder!, "Assets", key);
+            if (Config is not { ExtraAssetFolders.Count: > 0 } cfg || File.Exists(assets)) return assets;
+            foreach (string folder in cfg.ExtraAssetFolders)
+            {
+                string extra = Path.Combine(ProjectFolder!, folder, key);
+                if (File.Exists(extra)) return extra;
+            }
+            return assets;
+        }
+
         /// <summary>
         /// Reads config.json from <paramref name="projectFolder"/>.
         /// Sets <see cref="ProjectFolder"/> and <see cref="Config"/> on success.
@@ -182,6 +196,12 @@ namespace GameEditor.Framework.Core
                 }
                 sb.Append("},\n");
             }
+            if (config.ExtraAssetFolders.Count > 0)
+            {
+                sb.Append("  \"extraAssetFolders\": [");
+                for (int i = 0; i < config.ExtraAssetFolders.Count; i++) sb.Append(i > 0 ? ", " : "").Append('"').Append(Esc(config.ExtraAssetFolders[i])).Append('"');
+                sb.Append("],\n");
+            }
             if (config.RunInGameArgs.Count > 0 || config.RunInGameEnv.Count > 0)
             {
                 sb.Append("  \"runInGame\": { \"args\": [");
@@ -279,6 +299,8 @@ namespace GameEditor.Framework.Core
                 foreach (var e in svc.EnumerateArray()) if (e.GetString() is { Length: > 0 } id && !cfg.Services.Contains(id)) cfg.Services.Add(id);
             if (root.TryGetProperty("serviceSettings", out var sst) && sst.ValueKind == JsonValueKind.Object)
                 foreach (var p in sst.EnumerateObject()) cfg.ServiceSettings[p.Name] = p.Value.GetString() ?? "";
+            if (root.TryGetProperty("extraAssetFolders", out var xaf) && xaf.ValueKind == JsonValueKind.Array)
+                foreach (var e in xaf.EnumerateArray()) if (e.GetString() is { Length: > 0 } f) cfg.ExtraAssetFolders.Add(f);
             if (root.TryGetProperty("runInGame", out var rig) && rig.ValueKind == JsonValueKind.Object)
             {
                 if (rig.TryGetProperty("args", out var ra) && ra.ValueKind == JsonValueKind.Array)
