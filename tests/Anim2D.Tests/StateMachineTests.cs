@@ -50,7 +50,7 @@ public class StateMachineTests
         var layer = new LayerData("body");
         var entry = new StateData("entry", StateKind.Entry);
         var any = new StateData("any", StateKind.Any);
-        var loco = new StateData("locomotion", StateKind.Blend1D) { XValue = "speed" };
+        var loco = new StateData("locomotion", StateKind.Blend1D) { XValue = "speed", SyncCycles = true };   // all 1 s: no change
         foreach (var (n, x) in new[] { ("idle", 0f), ("walk", 1f), ("run", 2f) }) loco.Points.Add(new BlendPoint { Animation = d.FindAnimation(n)!, X = x });
         var jump = new StateData("jump", StateKind.Animation) { Animation = d.FindAnimation("jump"), Loop = false };
         jump.OnExit.Add(new ActionData { Kind = ActionKind.SetNumber, Name = "landed", Number = 1 });
@@ -73,6 +73,51 @@ public class StateMachineTests
         d.StateMachines.Add(data);
         var s = new SkeletonInstance(d);
         return (s, new StateMachineInstance(s, data));
+    }
+
+    [Fact]
+    public void Synced_blend_points_share_one_cycle()
+    {
+        // walk 0.5 s, run 0.4 s, run_fast 0.33 s (quality implementation N-2): synced, after 10 s all three are at one phase
+        static float Gap(float a, float b) { float g = MathF.Abs(a - b) % 1f; return MathF.Min(g, 1f - g); }
+        foreach (bool sync in new[] { true, false })
+        {
+            var d = new SkeletonData();
+            d.Bones.Add(new BoneData(0, "root", null));
+            d.Bones.Add(new BoneData(1, "arm", d.Bones[0]) { Length = 10 });
+            foreach (var (n, len) in new[] { ("walk", 0.5f), ("run", 0.4f), ("run_fast", 0.33f) })
+            {
+                var a = new AnimationData(n);
+                var t = new BoneTimeline(2, 1, BoneProperty.Rotate);
+                t.SetKey(0, 0, new[] { 0f }); t.SetKey(1, len, new[] { 90f });
+                a.Timelines.Add(t); a.Seal();
+                d.Animations.Add(a);
+            }
+            var data = new StateMachineData("move");
+            data.Values.Add(new ValueDef("speed", ValueKind.Number));
+            var layer = new LayerData("body");
+            var entry = new StateData("entry", StateKind.Entry);
+            var loco = new StateData("locomotion", StateKind.Blend1D) { XValue = "speed", SyncCycles = sync };
+            float x = 1;
+            foreach (var n in new[] { "walk", "run", "run_fast" }) loco.Points.Add(new BlendPoint { Animation = d.FindAnimation(n)!, X = x++ });
+            entry.Transitions.Add(To(1));
+            layer.States.Add(entry); layer.States.Add(loco);
+            data.Layers.Add(layer);
+            d.StateMachines.Add(data);
+            var s = new SkeletonInstance(d);
+            var m = new StateMachineInstance(s, data);
+            m.SetNumber("speed", 1.6f);
+            for (int i = 0; i < 600; i++) m.Update(1f / 60);
+            float Phase(int track) { var e = s.Tracks.GetCurrent(track)!; return e.TrackTime / e.Animation.Duration % 1f; }
+            if (sync)
+            {
+                Assert.True(Gap(Phase(0), Phase(1)) < 1e-3f, $"walk {Phase(0)}, run {Phase(1)}");
+                Assert.True(Gap(Phase(0), Phase(2)) < 1e-3f, $"walk {Phase(0)}, run_fast {Phase(2)}");
+                // the cycle is the weighted mean: 0.4 · 0.5 + 0.6 · 0.4 = 0.44 s at speed 1.6 (walk and run share it)
+                Assert.Equal(0.5f / 0.44f, s.Tracks.GetCurrent(0)!.TimeScale, 3);
+            }
+            else Assert.True(Gap(Phase(0), Phase(1)) > 0.01f || Gap(Phase(0), Phase(2)) > 0.01f);
+        }
     }
 
     [Fact]
@@ -254,7 +299,7 @@ public class StateMachineTests
             Assert.Equal(4, m2.Values.Count);
             Assert.Equal(ValueKind.Trigger, m2.FindValue("jump")!.Kind);
             var loco = m2.Layers[0].States[2];
-            Assert.Equal(StateKind.Blend1D, loco.Kind); Assert.Equal("speed", loco.XValue); Assert.Equal(3, loco.Points.Count);
+            Assert.Equal(StateKind.Blend1D, loco.Kind); Assert.Equal("speed", loco.XValue); Assert.True(loco.SyncCycles); Assert.Equal(3, loco.Points.Count);
             var t = loco.Transitions[1];
             Assert.Equal(4, t.To); Assert.Equal(0.2f, t.Duration); Assert.Equal(MixEase.Smooth, t.Easing); Assert.False(t.Interruptible);
             Assert.Equal(ConditionOp.IsTrue, t.Conditions[0].Op);

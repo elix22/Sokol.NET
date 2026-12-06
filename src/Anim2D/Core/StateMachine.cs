@@ -79,6 +79,10 @@ namespace Anim2D
         public AnimationData? Animation;
         public float Speed = 1;
         public bool Loop = true;
+        /// <summary>1D and 2D blend states: the points share one cycle - its length the weighted mean of theirs, each
+        /// point's entry run at its own length over it - so feet stay in step while the blend moves (walk 0.5 s and run
+        /// 0.4 s at half way: both cycle in 0.45 s). Off: each point plays at its own length.</summary>
+        public bool SyncCycles;
         /// <summary>Blend states: the values that place the blend (1D: X; 2D: X and Y).</summary>
         public string? XValue, YValue;
         public readonly List<BlendPoint> Points = new();
@@ -657,6 +661,15 @@ namespace Anim2D
             {
                 acc += _w[i];
                 if (tracks.GetCurrent(baseTrack + i) is { } e) e.Alpha = i == 0 ? 1 : acc > 1e-6f ? _w[i] / acc : 0;
+            }
+            if (s.SyncCycles)
+            {
+                float cycle = 0;
+                for (int i = 0; i < n; i++) cycle += _w[i] * s.Points[i].Animation.Duration;
+                if (cycle > 1e-6f)
+                    for (int i = 0; i < n; i++)
+                        if (tracks.GetCurrent(baseTrack + i) is { } e && e.Animation == s.Points[i].Animation)
+                            e.TimeScale = s.Speed * s.Points[i].Animation.Duration / cycle;
             }
         }
 

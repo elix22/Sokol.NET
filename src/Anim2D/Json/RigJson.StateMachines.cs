@@ -43,6 +43,7 @@ namespace Anim2D
                         var s = new StateData(Str(se, "name") ?? "state", Pick<StateKind>(StateKinds, Str(se, "kind") ?? "animation", "state kind"))
                         {
                             Speed = Float(se, "speed", 1), Loop = Bool(se, "loop", true), XValue = Str(se, "x"), YValue = Str(se, "y"),
+                            SyncCycles = Bool(se, "syncCycles", false),
                             GraphX = Float(se, "graphX", 0), GraphY = Float(se, "graphY", 0),
                         };
                         if (Str(se, "animation") is string an) s.Animation = Anim(an);
@@ -141,6 +142,7 @@ namespace Anim2D
                         if (s.Animation != null) w.WriteString("animation", s.Animation.Name);
                         Num(w, "speed", s.Speed, 1);
                         if (!s.Loop) w.WriteBoolean("loop", false);
+                        if (s.SyncCycles) w.WriteBoolean("syncCycles", true);
                         if (s.XValue != null) w.WriteString("x", s.XValue);
                         if (s.YValue != null) w.WriteString("y", s.YValue);
                         if (s.Points.Count > 0)

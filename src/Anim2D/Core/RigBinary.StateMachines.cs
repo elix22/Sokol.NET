@@ -23,7 +23,7 @@ namespace Anim2D
                     {
                         o.Str(s.Name, st); o.U8((byte)s.Kind);
                         o.I32(s.Animation != null ? d.Animations.IndexOf(s.Animation) : -1);
-                        o.F32(s.Speed); o.U8(s.Loop ? (byte)1 : (byte)0); o.Str(s.XValue, st); o.Str(s.YValue, st);
+                        o.F32(s.Speed); o.U8((byte)((s.Loop ? 1 : 0) | (s.SyncCycles ? 2 : 0))); o.Str(s.XValue, st); o.Str(s.YValue, st);   // the byte's bit 1: SyncCycles (older files: 0)
                         o.U32((uint)s.Points.Count);
                         foreach (var p in s.Points) { o.U32((uint)d.Animations.IndexOf(p.Animation)); o.F32(p.X); o.F32(p.Y); o.Str(p.Weight, st); }
                         Actions(o, s.OnEnter, st); Actions(o, s.OnExit, st);
@@ -124,7 +124,9 @@ namespace Anim2D
                     {
                         string name = r.Str() ?? ""; byte kind = r.U8();
                         if (kind > (byte)StateKind.BlendDirect) throw new InvalidDataException("damaged state");
-                        var s = new StateData(name, (StateKind)kind) { Animation = Anim(r.I32()), Speed = r.F32(), Loop = r.U8() != 0, XValue = r.Str(), YValue = r.Str() };
+                        var s = new StateData(name, (StateKind)kind) { Animation = Anim(r.I32()), Speed = r.F32() };
+                        byte flags = r.U8();
+                        s.Loop = (flags & 1) != 0; s.SyncCycles = (flags & 2) != 0; s.XValue = r.Str(); s.YValue = r.Str();
                         uint np = r.Count();
                         for (int pi = 0; pi < np; pi++)
                             s.Points.Add(new BlendPoint { Animation = Anim(r.Index(d.Animations.Count))!, X = r.F32(), Y = r.F32(), Weight = r.Str() });
