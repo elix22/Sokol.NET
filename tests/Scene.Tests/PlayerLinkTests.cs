@@ -12,6 +12,7 @@ namespace Scene.Tests
 {
     /// <summary>The player link (G11.1, examples/GameEditor/docs/QOL_DESIGN.md): its lines are JSON, a log line said before
     /// an editor connected reaches it, a second editor takes over and gets them again, ping answers pong.</summary>
+    [Collection("PlayerLink")]   // the link and the profiler are static: the profiler's tests must not run while an editor is attached
     public sealed class PlayerLinkTests
     {
         [Fact]
@@ -90,6 +91,9 @@ namespace Scene.Tests
                 Until(r2, l => l.Contains("before any editor"));
                 Until(r2, l => l.Contains("while connected"));
             }
+            // no editor left attached (its frames would take the profiler's names in the tests after this one)
+            for (int i = 0; i < 200 && PlayerLink.Connected; i++) System.Threading.Thread.Sleep(10);
+            Assert.False(PlayerLink.Connected);
         }
     }
 }

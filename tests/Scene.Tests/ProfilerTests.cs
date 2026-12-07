@@ -10,6 +10,7 @@ namespace Scene.Tests
     /// <summary>The profiler (G11.3, examples/GameEditor/docs/QOL_DESIGN.md): nested samples timed, a script's sample in the
     /// category of the one it is in, self time per category, nothing while off or from another thread, the frame as link
     /// lines (the names once), the frame's allocations.</summary>
+    [Collection("PlayerLink")]   // never while PlayerLinkTests has an editor attached: its frames would be sent with the names
     public sealed class ProfilerTests : IDisposable
     {
         public ProfilerTests() { Profiler.Enabled = false; }

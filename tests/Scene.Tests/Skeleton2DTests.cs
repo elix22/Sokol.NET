@@ -55,7 +55,7 @@ namespace Scene.Tests
         static Skeleton2DRenderer Odd => new()
         {
             Skeleton = Key, Animation = "raise", Skin = "", Loop = false, Speed = 0.5f, Color = new Vector4(1, 0.5f, 0.25f, 0.75f),
-            Layer = 3, Order = -4, Visible = false, PixelsPerUnit = 64,
+            Layer = 3, Order = -4, Visible = false, PixelsPerUnit = 64, Billboard = Skeleton2DBillboard.Y,
         };
 
         [Fact]
@@ -64,7 +64,7 @@ namespace Scene.Tests
             var s = NewScene();
             World.AddComponent(s.CreateEntity("Flag"), Odd);
             string saved = SceneSerializer.Serialize(s);
-            Assert.Contains("\"Skeleton2D\":{\"File\":\"Skeletons/flag.rigb\",\"Anim\":\"raise\",\"Skin\":\"\",\"Loop\":false,\"Speed\":0.5,\"Color\":[1,0.5,0.25,0.75],\"Layer\":3,\"Order\":-4,\"Vis\":false,\"PPU\":64}", saved);
+            Assert.Contains("\"Skeleton2D\":{\"File\":\"Skeletons/flag.rigb\",\"Anim\":\"raise\",\"Skin\":\"\",\"Loop\":false,\"Speed\":0.5,\"Color\":[1,0.5,0.25,0.75],\"Layer\":3,\"Order\":-4,\"Vis\":false,\"PPU\":64,\"Bill\":2}", saved);
             var loaded = new GameEditor.Framework.Scene.Scene("x");
             SceneSerializer.Deserialize(saved, loaded);
             Assert.Equal(saved, SceneSerializer.Serialize(loaded));
