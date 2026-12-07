@@ -1129,6 +1129,20 @@ namespace GameEditor.Framework.Renderer.Server
         public static (int Sprites, int DrawCalls) SpriteStats => (Sprites2D.SpriteRenderSystem.LastSprites, Sprites2D.SpriteRenderSystem.LastDrawCalls);
 
         /// <summary>
+        /// Before a view's pass is opened (outside any pass, after the game's update): the passes the view's 2D skeletons
+        /// need of their own - glow, and slots drawn through layers (overlay, darken … luminosity). The view's
+        /// <see cref="SubmitView"/> / <see cref="EndScene"/> this frame, with the same <paramref name="viewProj"/>, then
+        /// draws them in their sorted place; without this call they are drawn with normal blending and no glow.
+        /// <paramref name="width"/> × <paramref name="height"/>: the pixels of the target the view is drawn into;
+        /// <paramref name="offscreen"/>: an offscreen target (RGBA8 + depth) rather than the swapchain.
+        /// </summary>
+        public static void PrepareView(in Matrix4x4 viewProj, int width, int height, bool offscreen, int viewIndex = 0)
+        {
+            if (!_initialized) return;
+            Sprites2D.SpriteRenderSystem.Prepare(ECSWorld.Instance, in viewProj, width, height, offscreen, viewIndex);
+        }
+
+        /// <summary>
         /// Draws a view of the world into the pass that is open: the meshes, then the sprites (back to front,
         /// tested against the meshes' depth).
         /// </summary>

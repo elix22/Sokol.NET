@@ -338,6 +338,7 @@ namespace GameEditor.Framework.Core
                 // G8.3: a tone curve or an exposure (G8.9: or a post effect) — the scene into an HDR target, tonemapped into the scene target
                 // (its depth kept for the sprites drawn after), copied to the swapchain under the game's UI.
                 _sceneTarget.Resize(sw, sh);
+                RenderingServer.PrepareView(viewProj, sw, sh, offscreen: true);   // the 2D skeletons' glow and layers, before the pass
                 var flags = RenderingServer.BeginScene(_sceneTarget, clear.colors[0].clear_value);
                 RenderingServer.RenderSkybox(viewProj, offscreen: true, hdr: RenderingServer.HdrActive);
                 RenderingServer.SubmitView(viewProj, flags, allowShadowPassRendering: false, csm: csm);
@@ -355,6 +356,7 @@ namespace GameEditor.Framework.Core
                 if (width > 0 && height > 0)
                 {
                     _sceneTarget.Resize(sw, sh);
+                    RenderingServer.PrepareView(viewProj, sw, sh, offscreen: true);
 
                     Sokol.SG.sg_begin_pass(_sceneTarget.MakePass(clear.colors[0].clear_value));
                     RenderingServer.RenderSkybox(viewProj, offscreen: true);
@@ -374,6 +376,7 @@ namespace GameEditor.Framework.Core
             }
             else
             {
+                RenderingServer.PrepareView(viewProj, width, height, offscreen: false);
                 Sokol.ScreenCapture.BeginFrame(clear);     // the swapchain - or, once after Screenshot(), a picture of the frame
                 RenderingServer.RenderSkybox(viewProj, offscreen: false);
                 RenderingServer.SubmitView(viewProj, PipelineFlags.None, allowShadowPassRendering: false, csm: csm);

@@ -292,6 +292,16 @@ namespace Anim2D.Render
         }
 
         /// <summary>
+        /// Drops the batch begun (and perhaps prepared) without drawing anything: the next <see cref="Begin"/> starts afresh.
+        /// For a batch prepared for a pass that is never drawn.
+        /// </summary>
+        public void Cancel()
+        {
+            _inBatch = false;
+            _layered = _glowMade = false;
+        }
+
+        /// <summary>
         /// Draws the batch into the renderer's own canvas when it has slots drawn through layers (blend modes past screen):
         /// call it after the Draw calls and outside any pass; <see cref="End"/> then draws the canvas into the game's pass.
         /// Does nothing (End draws as usual) when the batch has no such slot.
