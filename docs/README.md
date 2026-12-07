@@ -27,6 +27,9 @@ This directory also hosts the **interactive WebAssembly examples showcase** for 
 
 ## Key Guides
 
+### Graphics & Animation
+- **[Anim2D — 2D Skeletal Animation Runtime](./ANIM2D.md)** 🦴 - Bones, meshes, skins, constraints, physics, state machines, data binding, vector shapes, text, layout, scripting, effects and the Sokol renderer (`src/Anim2D`)
+
 ### Device Management
 - **[Device Listing Guide](./DEVICE_LISTING.md)** 📱 - Cross-platform device listing for Android and iOS
 - [Android Device Selection & Installation](./ANDROID_DEVICE_SELECTION.md) - Multi-device installation guide
