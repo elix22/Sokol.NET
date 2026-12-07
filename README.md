@@ -171,6 +171,7 @@ Samples for [sokol_gp](https://github.com/edubart/sokol_gp) — a minimal, effic
 - **[ozz_shdfeatures](examples/ozz_shdfeatures)** - Ozz animation system with shader features
 
 ### 2D Animation
+- **[anim2d_showcase](examples/anim2d_showcase)** - Showcase of **Anim2D**, Sokol.NET's own 2D skeletal animation runtime (`src/Anim2D`, [docs](docs/ANIM2D.md)): 20 live scenes covering bones, meshes, skins, IK and physics, state machines and data binding, vector shapes and SVG drawings, Hebrew/Arabic text, layout and scrolling lists, C# scripts, Effekseer and built-in effects, glow, 2D lights, 17 blend modes and skeletons in a 3D world (Desktop, Web, iOS, Android)
 - **[spine_simple](examples/spine_simple)** - Basic Spine animation
 - **[spine_skinsets](examples/spine_skinsets)** - Spine skin swapping
 - **[spine_inspector](examples/spine_inspector)** - Spine animation debugger
