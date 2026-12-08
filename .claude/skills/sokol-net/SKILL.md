@@ -114,8 +114,25 @@ For a project OUTSIDE the repo use `--task createproject` instead (template in d
 | Web | browser devtools console; stale-build confusion → docs/Browser-Cache-Issues.md; struct-return crashes → see bindings section |
 
 Debug vs Release matters: NativeAOT Debug codegen is drastically slower — perf symptoms seen only
-in Debug are usually codegen, not your change. Graphics acceptance is visual: build + launch and
-give the user repro steps; the user supplies screenshots (Claude cannot screencapture here).
+in Debug are usually codegen, not your change. Graphics acceptance is visual: build + launch, take
+screenshots and LOOK at them before calling it done.
+
+**⛔ Screenshots: ALWAYS the app's own, through the Sokol.NET API** — on every platform, the desktop
+included. Never OS tools (`screencapture`, `adb screencap`, `idevicescreenshot`, `xcrun simctl io`):
+they grab the wrong window or Space, need permissions, fail with the display off, and don't exist
+on iOS 17+ / web. `src/sokol/ScreenCapture.cs` (GPU readback → PNG, `docs/SCREEN_CAPTURE.md`) is
+compiled into every example already:
+```csharp
+ScreenCapture.Request(path);            // arm the next frame (e.g. on frame N, or from a test switch)
+ScreenCapture.BeginFrame(passAction);   // in place of the swapchain sg_begin_pass
+    ... draw ...
+sg_end_pass();
+ScreenCapture.Commit();                 // in place of sg_commit
+ScreenCapture.Shutdown();               // in Cleanup
+```
+Framework games: `GameApplication.Screenshot(name)`, or launch with `SOKOL_SCREENSHOTS=<seconds>`.
+If an app has no capture hook yet, add one (temporarily, if it's only for this check) — don't fall
+back to an OS screenshot.
 
 Known platform traps (verified, keep in mind when a bug "makes no sense"):
 - `sapp_quit()` is broken on stock Android — this repo's `sokol_app.h` defers shutdown post-frame

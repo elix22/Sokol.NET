@@ -66,6 +66,9 @@ Then the web build (it breaks most often) and a real phone; see the `sokol-build
 Shaders compile through MSBuild only: `dotnet build examples/my_example/my_example.csproj -t:CompileShaders`
 (never call sokol-shdc by hand; `docs/SHADER_GUIDE.md`).
 
+Look at what it draws with the app's own screenshots (Sokol.NET `ScreenCapture`, see the sokol-net skill), never an
+OS screenshot.
+
 Done = it builds and draws on desktop and web, and on at least one Android or iOS device if it has UI or input. Any
 UI must fit a phone (~360 logical px wide; overflow in a `ScrollView`; root `CLAUDE.md` §5).
 

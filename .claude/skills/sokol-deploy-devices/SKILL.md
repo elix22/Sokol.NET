@@ -76,8 +76,11 @@ xcrun devicectl device info processes --device <UDID> | grep -i <Name>          
 xcrun devicectl device process terminate --device <UDID> --pid <pid>             # iOS 16+
 idevicesyslog -u <UDID> -p <Name>                                                # logs, any iOS version
 ```
-Screenshots on iOS 15 and older need a mounted developer disk image (`idevicescreenshot` says so). Prefer the app's
-own screenshots if it has them.
+**Screenshots: always the app's own, taken with the Sokol.NET API** (`ScreenCapture`, see the sokol-net skill and
+`docs/SCREEN_CAPTURE.md`), never `idevicescreenshot` / `adb screencap` / `screencapture`. Pull the PNG from the app's
+files afterwards (iOS: `Documents/`, e.g. `ios-deploy --id <UDID> --bundle_id <id> --download=/Documents/x.png --to
+<dir>`; Android debug builds: `adb -s <serial> exec-out run-as <package> cat files/x.png > x.png`; release builds:
+write it to the app's external files folder, `/sdcard/Android/data/<package>/files/`, and `adb pull` it).
 
 A locked or asleep iPhone suspends the app: launching works, but the app does nothing (no network replies, no
 frames) until the screen is on. Ask the user to unlock it, and keep auto-lock off on test phones.
@@ -94,7 +97,8 @@ Use one local port per phone.
 
 1. Record which build each device is running before testing (an old build on one phone makes the result meaningless).
 2. Install on EVERY device being tested: Android AND iOS, the oldest iOS included.
-3. Launch on each, use the feature for real, look at the screen (screenshots), check the log for errors.
+3. Launch on each, use the feature for real, look at the app's own screenshots (Sokol.NET `ScreenCapture`), check the
+   log for errors.
 4. Stop what you started (apps you launched for a check, `iproxy` / `adb forward`), delete temporary screenshots and
    logs.
 5. Report per device: model, OS version, what was checked, what was seen.
