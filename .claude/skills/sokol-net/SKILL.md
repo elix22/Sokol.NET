@@ -29,6 +29,30 @@ WebAssembly (WebGL2) via .NET NativeAOT. Home directory: `/Users/elialoni/Develo
    own `CLAUDE.md`. If a directory's `CLAUDE.md` declares it private/proprietary, follow that
    file's rules first — and never `git add` such directories into this repo (no `git add -A`
    anywhere; stage exact paths only).
+6. **Never `System.Security.Cryptography`, and nothing built on it, in an app.** Under NativeAOT on Android
+   (linux-bionic) any .NET cryptography ABORTS the process (SIGABRT on a worker thread, no catchable exception,
+   only `abort` in the backtrace). It also hides inside other .NET classes:
+   - `ClientWebSocket` (its handshake is SHA-1, its frame masks come from `RandomNumberGenerator`),
+   - `HttpClient` / `SslStream` over TLS,
+   - `RandomNumberGenerator`, `SHA256.HashData`, `HMAC*`, `Aes`, X.509,
+   - BouncyCastle's `SecureRandom` (its static set-up creates .NET's `RandomNumberGenerator`).
+
+   Use instead:
+   - **Network:** the Net plugin (`plugins/Net`: libdatachannel + Mbed TLS with bundled CA roots, `ws://` and
+     `wss://`): `SokolNet.rtcCreateWebSocketEx` for WebSockets, `sokolnet_http_send` for HTTP(S). Compile
+     `plugins/Net/managed/*.cs`, define `__MACOS__` / `__WINDOWS__` / `__LINUX__` for desktop builds, and name
+     `AndroidNativeLibrary_sokol_netPath` / `IOSNativeLibrary_sokol_netPath` in `Directory.Build.props`. Its
+     callbacks run on the plugin's threads: copy, queue, return. It sends no `Origin` header.
+   - **Hashes, signatures, MACs:** BouncyCastle digests and signers (`Sha256Digest`, ...), or plain C#.
+   - **Random bytes:** `Random.Shared` where secrecy is not needed (WebSocket masks to your own server).
+     For keys: a BouncyCastle `DigestRandomGenerator(new Sha256Digest())` seeded from `/dev/urandom`.
+   - **Web builds:** the browser's `ClientWebSocket`, `HttpClient` and `System.Security.Cryptography` are fine
+     there (`#if WEB`).
+
+   Related trap: `OperatingSystem.IsAndroid()` is false under NativeAOT Android. Test
+   `sapp_android_get_native_activity() != null`.
+
+   A desktop run proves nothing here: check the network and crypto paths on a real Android phone.
 
 ## Repo map
 

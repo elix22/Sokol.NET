@@ -80,6 +80,13 @@ dotnet run --project tools/SokolApplicationBuilder -- --task build --architectur
   needs `adb install -t`, which the builder adds).
 - Needs JDK 17+ and NDK 27+ (the builder says which is missing).
 - Signing: `--keystore` / the project's settings. Never create, replace or move a release keystore without the owner.
+- ⛔ No `System.Security.Cryptography`, `ClientWebSocket` or TLS `HttpClient` in the app: under NativeAOT Android
+  they abort the process. Use the Net plugin and BouncyCastle (sokol-net skill, hard rule 6).
+- To test on phones, install from the AAB: `--subtask aab` gives a bundle about 40 % of the all-ABI APK's size. For
+  each phone, `tools/bundletool.jar` makes only that phone's parts:
+  `java -jar tools/bundletool.jar build-apks --bundle=<aab> --output=<x>.apks --connected-device --device-id=<serial>`,
+  then `install-apks --apks=<x>.apks --device-id=<serial>`. The parts are signed with the debug key, so uninstall a
+  release-signed copy first. A Xiaomi phone asks on its screen before a USB install.
 
 **iOS** (macOS only)
 ```bash
