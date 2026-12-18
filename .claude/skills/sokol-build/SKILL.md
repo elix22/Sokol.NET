@@ -82,6 +82,12 @@ dotnet run --project tools/SokolApplicationBuilder -- --task build --architectur
 - Signing: `--keystore` / the project's settings. Never create, replace or move a release keystore without the owner.
 - ⛔ No `System.Security.Cryptography`, `ClientWebSocket` or TLS `HttpClient` in the app: under NativeAOT Android
   they abort the process. Use the Net plugin and BouncyCastle (sokol-net skill, hard rule 6).
+- ⛔ Name every native library the app P/Invokes (miniaudio, sokol_net, ...) in `Directory.Build.props` as
+  `AndroidNativeLibrary_<lib>Path` / `IOSNativeLibrary_<lib>Path`. A desktop csproj copy does not reach the phone, and a
+  missing library is a `DllNotFoundException` that aborts the app the first time it is used. Check the bundle:
+  `unzip -l <aab> | grep lib/`.
+- `Console.Write*` shows nothing on Android: log through `Sokol.SLog.slog_func_native(...)` (`adb logcat -s SOKOL`), and
+  wrap the frame callback so an exception is logged before it ends the app.
 - To test on phones, install from the AAB: `--subtask aab` gives a bundle about 40 % of the all-ABI APK's size. For
   each phone, `tools/bundletool.jar` makes only that phone's parts:
   `java -jar tools/bundletool.jar build-apks --bundle=<aab> --output=<x>.apks --connected-device --device-id=<serial>`,
