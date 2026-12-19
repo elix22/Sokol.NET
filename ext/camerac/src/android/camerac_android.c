@@ -16,6 +16,8 @@
 
 #include <dlfcn.h>
 #include <jni.h>
+#include <stdatomic.h>
+#include <android/native_activity.h>
 #include <android/native_window.h>
 #include <android/log.h>
 
@@ -181,7 +183,67 @@ typedef struct AndroidPrivateData {
     ACaptureRequest                *request;
     ACameraCaptureSession          *capture_session;
     camDevice_t                    *parent;
+    int                             sensor_orientation;   /* degrees the camera is mounted at (ACAMERA_SENSOR_ORIENTATION) */
+    bool                            front;
 } AndroidPrivateData;
+
+/* ------------------------------------------------------------------ */
+/* The screen's rotation (Display.getRotation), read through JNI on the  */
+/* thread that calls cam_update, about twice a second.                   */
+/* ------------------------------------------------------------------ */
+
+static ANativeActivity *s_activity = NULL;
+static atomic_int       s_display_rotation = 0;   /* degrees: 0, 90, 180, 270 */
+static int              s_update_count = 0;
+
+CAMERAC_API void cam_set_android_activity(void *native_activity)
+{
+    s_activity = (ANativeActivity *)native_activity;
+    s_update_count = 0;
+}
+
+static void android_read_display_rotation(void)
+{
+    if (!s_activity || !s_activity->vm) return;
+    JavaVM *vm = s_activity->vm;
+    JNIEnv *env = NULL;
+    bool attached = false;
+    if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) == JNI_EDETACHED) {
+        if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK) return;
+        attached = true;
+    }
+    if (!env) return;
+    int rotation = -1;
+    jclass acls = (*env)->GetObjectClass(env, s_activity->clazz);
+    jmethodID gwm = acls ? (*env)->GetMethodID(env, acls, "getWindowManager", "()Landroid/view/WindowManager;") : NULL;
+    jobject wm = gwm ? (*env)->CallObjectMethod(env, s_activity->clazz, gwm) : NULL;
+    if (wm && !(*env)->ExceptionCheck(env)) {
+        jclass wcls = (*env)->GetObjectClass(env, wm);
+        jmethodID gdd = (*env)->GetMethodID(env, wcls, "getDefaultDisplay", "()Landroid/view/Display;");
+        jobject disp = gdd ? (*env)->CallObjectMethod(env, wm, gdd) : NULL;
+        if (disp && !(*env)->ExceptionCheck(env)) {
+            jclass dcls = (*env)->GetObjectClass(env, disp);
+            jmethodID gr = (*env)->GetMethodID(env, dcls, "getRotation", "()I");
+            if (gr) rotation = (*env)->CallIntMethod(env, disp, gr);
+            (*env)->DeleteLocalRef(env, dcls);
+            (*env)->DeleteLocalRef(env, disp);
+        }
+        (*env)->DeleteLocalRef(env, wcls);
+        (*env)->DeleteLocalRef(env, wm);
+    }
+    if (acls) (*env)->DeleteLocalRef(env, acls);
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); rotation = -1; }
+    if (attached) (*vm)->DetachCurrentThread(vm);
+    if (rotation >= 0 && rotation <= 3) {
+        int deg = rotation * 90;
+        if (atomic_exchange(&s_display_rotation, deg) != deg) ALOGI("screen rotation %d degrees", deg);
+    }
+}
+
+void ANDROIDCAMERA_Update(void)
+{
+    if (s_update_count++ % 30 == 0) android_read_display_rotation();
+}
 
 /* ------------------------------------------------------------------ */
 /* Image listener                                                      */
@@ -236,6 +298,13 @@ static void android_image_callback(void *context, AImageReader *reader)
     frame.height       = h;
     frame.timestamp_ns = (uint64_t)ts;
     frame.format       = CAM_PIXEL_FORMAT_NV12; /* Camera2 YUV_420_888 → NV12 */
+    /* Degrees clockwise that make the frame upright on the screen: the camera's mounting angle with the screen's
+     * rotation, which a front camera sees the other way round (Android's own formula, "Camera orientation" docs). */
+    {
+        int disp = atomic_load(&s_display_rotation);
+        frame.rotation = (float)(priv->front ? (priv->sensor_orientation + disp) % 360
+                                             : (priv->sensor_orientation - disp + 360) % 360);
+    }
 
     cam_deliver_frame(priv->parent, &frame);
 
@@ -325,6 +394,22 @@ static bool ANDROIDCAMERA_OpenDevice(camDevice_t *device, const camSpec *spec)
     AndroidPrivateData *priv =
         (AndroidPrivateData *)calloc(1, sizeof(AndroidPrivateData));
     priv->parent = device;
+
+    /* How the camera is mounted and which way it faces: every frame's rotation comes from them. */
+    {
+        ACameraMetadata *meta = NULL;
+        if (pACameraManager_getCameraCharacteristics(s_cam_manager, id, &meta) == ACAMERA_OK && meta) {
+            ACameraMetadata_const_entry entry;
+            if (pACameraMetadata_getConstEntry(meta, ACAMERA_SENSOR_ORIENTATION, &entry) == ACAMERA_OK && entry.count > 0)
+                priv->sensor_orientation = entry.data.i32[0];
+            if (pACameraMetadata_getConstEntry(meta, ACAMERA_LENS_FACING, &entry) == ACAMERA_OK && entry.count > 0)
+                priv->front = entry.data.u8[0] == ACAMERA_LENS_FACING_FRONT;
+            pACameraMetadata_free(meta);
+        }
+        if (s_activity) android_read_display_rotation();
+        ALOGI("camera %s: mounted at %d degrees, %s, screen at %d degrees", id, priv->sensor_orientation,
+              priv->front ? "front" : "back", atomic_load(&s_display_rotation));
+    }
 
     /* Create image reader (AIMAGE_FORMAT_YUV_420_888 = 0x23) */
     if (pAImageReader_new(w, h, 0x23 /* YUV_420_888 */, 4,

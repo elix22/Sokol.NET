@@ -766,6 +766,13 @@ public static extern camPosition cam_get_device_position(IntPtr device);
 public static extern void cam_update();
 
 #if __IOS__
+[DllImport("@rpath/camerac.framework/camerac", EntryPoint = "cam_set_android_activity", CallingConvention = CallingConvention.Cdecl)]
+#else
+[DllImport("camerac", EntryPoint = "cam_set_android_activity", CallingConvention = CallingConvention.Cdecl)]
+#endif
+public static extern void cam_set_android_activity(void* native_activity);
+
+#if __IOS__
 [DllImport("@rpath/camerac.framework/camerac", EntryPoint = "cam_bytes_per_pixel", CallingConvention = CallingConvention.Cdecl)]
 #else
 [DllImport("camerac", EntryPoint = "cam_bytes_per_pixel", CallingConvention = CallingConvention.Cdecl)]

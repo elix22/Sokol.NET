@@ -535,9 +535,18 @@ CAMERAC_API camPosition cam_get_device_position(camDevice device)
 /*              and pump frames for single-threaded backends           */
 /* ------------------------------------------------------------------ */
 
+#if !defined(__ANDROID__)
+CAMERAC_API void cam_set_android_activity(void *native_activity) { (void)native_activity; }
+#else
+void ANDROIDCAMERA_Update(void);
+#endif
+
 CAMERAC_API void cam_update(void)
 {
     if (!s_initialized) return;
+#if defined(__ANDROID__)
+    ANDROIDCAMERA_Update();   /* the screen's rotation, for the frames' rotation */
+#endif
 
     /* Dispatch pending permission callbacks */
     cam_mutex_lock(&g_cam_driver.pending_perms_lock);

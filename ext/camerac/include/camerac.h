@@ -228,6 +228,12 @@ CAMERAC_API camPosition cam_get_device_position(camDevice device);
  *  Dispatches pending permission callbacks and processes events. */
 CAMERAC_API void cam_update(void);
 
+/** Android only (ignored elsewhere): the app's ANativeActivity (sokol: sapp_android_get_native_activity()).
+ *  With it every frame's rotation is set from the camera's mounting angle (SENSOR_ORIENTATION), its facing and
+ *  the screen's rotation, which cam_update reads about twice a second. Without it Android frames carry rotation 0.
+ *  Call it before cam_open. */
+CAMERAC_API void cam_set_android_activity(void *native_activity);
+
 /* ------------------------------------------------------------------ */
 /* Utility                                                             */
 /* ------------------------------------------------------------------ */
