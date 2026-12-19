@@ -51,8 +51,8 @@ jobs:
                [[ "$file" == ext/CMakeLists.txt ]] || \
                [[ "$file" == ext/sokol_defines.h ]] || \
                [[ "$file" == ext/sokol.c ]] || \
-               [[ "$file" == ext/*.cpp ]] || \
-               [[ "$file" == ext/*.h ]] || \
+               [[ "$file" == ext/*.cpp && "$file" != ext/*/* ]] || \
+               [[ "$file" == ext/*.h && "$file" != ext/*/* ]] || \
                [[ "$file" == scripts/build-*-sokol-library* ]] || \
                [[ "$file" == tools/SokolApplicationBuilder/** ]] || \
                [[ "$file" == .github/workflows/build-libraries.yml ]]; then
