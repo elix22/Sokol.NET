@@ -82,3 +82,7 @@
 	path = ext/opus
 	url = https://github.com/elix22/opus.git
 	branch = sokol-dev
+[submodule "ext/speexdsp"]
+	path = ext/speexdsp
+	url = https://github.com/elix22/speexdsp.git
+	branch = sokol-dev
