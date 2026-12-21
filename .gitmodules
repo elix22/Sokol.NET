@@ -86,3 +86,7 @@
 	path = ext/speexdsp
 	url = https://github.com/elix22/speexdsp.git
 	branch = sokol-dev
+[submodule "ext/silero-vad"]
+	path = ext/silero-vad
+	url = https://github.com/elix22/silero-vad.git
+	branch = sokol-dev
