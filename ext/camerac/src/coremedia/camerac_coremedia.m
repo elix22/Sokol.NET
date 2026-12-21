@@ -75,6 +75,28 @@ static FourCharCode pixel_format_to_fourcc(camPixelFormat fmt)
 /* Private device data                                                 */
 /* ------------------------------------------------------------------ */
 
+#ifdef USE_UIKIT_ROTATION
+/* The screen's orientation, read on the main thread (UIKit's rule) and kept for the camera's queue. Read there,
+   [UIApplication statusBarOrientation] said UIInterfaceOrientationUnknown under window scenes (21 Dec 2026, iPhone 15 Pro Max):
+   every frame came with rotation 0, the picture on its side. Refreshed about twice a second from the frames. */
+static volatile long cam_ui_orientation = UIInterfaceOrientationUnknown;
+static volatile int  cam_ui_refresh_pending = 0;
+static void cam_refresh_ui_orientation(void)
+{
+    if (__sync_lock_test_and_set(&cam_ui_refresh_pending, 1)) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIInterfaceOrientation o = UIInterfaceOrientationUnknown;
+        if (@available(iOS 13.0, *)) {
+            for (UIScene *scene in [UIApplication sharedApplication].connectedScenes)
+                if ([scene isKindOfClass:[UIWindowScene class]]) { o = ((UIWindowScene *)scene).interfaceOrientation; break; }
+        }
+        if (o == UIInterfaceOrientationUnknown) o = [UIApplication sharedApplication].statusBarOrientation;
+        cam_ui_orientation = (long)o;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ __sync_lock_release(&cam_ui_refresh_pending); });
+    });
+}
+#endif
+
 @interface CamPrivateCameraData : NSObject
 @property (nonatomic, retain) AVCaptureSession            *session;
 @property (nonatomic, retain) CamCaptureDelegate           *delegate;
@@ -175,12 +197,17 @@ didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer
      * Rotating the quad CW by `rotation` degrees makes the image appear
      * rotated CCW by that amount, which is what SDL callers expect.     */
     UIDeviceOrientation device_orientation = [[UIDevice currentDevice] orientation];
+    cam_refresh_ui_orientation();
+    UIInterfaceOrientation ui_orientation = (UIInterfaceOrientation)cam_ui_orientation;
     if (!UIDeviceOrientationIsValidInterfaceOrientation(device_orientation)) {
         device_orientation = hidden.lastDeviceOrientation;
+        /* Flat on a table (face up / down) before any upright orientation was seen: the screen's own orientation. An interface
+           orientation's value is the device orientation that matches it (UIInterfaceOrientationLandscapeLeft ==
+           UIDeviceOrientationLandscapeRight). Before, such frames came with rotation 0: on their side in a portrait app. */
+        if (device_orientation == UIDeviceOrientationUnknown) device_orientation = (UIDeviceOrientation)ui_orientation;
     } else {
         hidden.lastDeviceOrientation = device_orientation;
     }
-    UIInterfaceOrientation ui_orientation = [UIApplication sharedApplication].statusBarOrientation;
     if (ui_orientation >= UIInterfaceOrientationPortrait &&
         ui_orientation <= UIInterfaceOrientationLandscapeRight &&
         device_orientation >= UIDeviceOrientationPortrait &&
@@ -408,6 +435,11 @@ static bool COREMEDIA_OpenDevice(camDevice_t *device, const camSpec *spec)
             granted ? CAM_PERMISSION_APPROVED : CAM_PERMISSION_DENIED);
     }];
 
+#ifdef USE_UIKIT_ROTATION
+    /* UIDevice reports UIDeviceOrientationUnknown until asked for orientation updates (21 Dec 2026, iPhone 15 Pro Max: every frame came
+       with rotation 0, the picture on its side). The calls nest; CloseDevice ends this one. UIKit wants them on the main thread. */
+    dispatch_async(dispatch_get_main_queue(), ^{ [[UIDevice currentDevice] beginGeneratingDeviceOrientationNotifications]; });
+#endif
     [hidden.session startRunning];
 
     return true;
@@ -432,6 +464,9 @@ static void COREMEDIA_CloseDevice(camDevice_t *device)
 
     [hidden.session stopRunning];
     hidden.session = nil;
+#ifdef USE_UIKIT_ROTATION
+    dispatch_async(dispatch_get_main_queue(), ^{ [[UIDevice currentDevice] endGeneratingDeviceOrientationNotifications]; });
+#endif
     hidden.queue   = nil;  /* ARC releases the queue */
     device->hidden = NULL;
 }

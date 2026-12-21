@@ -178,7 +178,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
         FRAMEWORK                   TRUE
         FRAMEWORK_VERSION           A
         MACOSX_FRAMEWORK_IDENTIFIER com.camerac.camerac
-        XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET "13.0"
+        XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET "15.0"
         PUBLIC_HEADER               "${CMAKE_CURRENT_SOURCE_DIR}/include/camerac.h"
     )
 endif()
