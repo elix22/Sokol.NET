@@ -196,8 +196,36 @@ static camFrameResult EMSCRIPTENCAMERA_AcquireFrame(camDevice_t *device,
 
     if (device->permission != CAM_PERMISSION_APPROVED) return CAM_FRAME_SKIP;
 
-    int w = priv->width;
-    int h = priv->height;
+    /* The video's size is the browser's choice, not the size asked for, and it
+     * changes when a phone is turned: held upright a phone gives 480 x 640 for
+     * the 640 x 480 asked for.  The canvas kept the size asked for, so the
+     * bottom of such a picture was cut off (read as black).  Before each
+     * frame the canvas and the buffer take the video's size as it is now.  */
+    int size = MAIN_THREAD_EM_ASM_INT({
+        const cam = Module['_camerac'];
+        if (!cam || !cam.ctx2d || !cam.video) return 0;
+        const vw = cam.video.videoWidth;
+        const vh = cam.video.videoHeight;
+        if (!vw || !vh || vw > 8192 || vh > 8192) return 0;
+        if (cam.canvas.width !== vw || cam.canvas.height !== vh) {
+            cam.canvas.width  = vw;
+            cam.canvas.height = vh;
+        }
+        return vw * 16384 + vh;
+    });
+    if (size <= 0) return CAM_FRAME_SKIP;
+
+    int w = size / 16384;
+    int h = size % 16384;
+    if (w != priv->width || h != priv->height) {
+        void *buf = realloc(priv->rgba_buf, (size_t)w * (size_t)h * 4);
+        if (!buf) return CAM_FRAME_SKIP;
+        priv->rgba_buf = buf;
+        priv->width    = w;
+        priv->height   = h;
+        device->actual_spec.width  = w;
+        device->actual_spec.height = h;
+    }
 
     int ok = MAIN_THREAD_EM_ASM_INT({
         const w    = $0;
