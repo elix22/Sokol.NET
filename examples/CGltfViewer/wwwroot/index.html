@@ -77,37 +77,6 @@
 Your browser does not support HTML5 canvas.
 </canvas>
 <script type="module" src="./main.js"></script>
-<script>
-// Check WebGL context after sokol initializes it (run after a delay to ensure sokol has created the context)
-window.addEventListener('load', function() {
-    setTimeout(function() {
-              // Create WebGL context with no alpha channel and no premultiplied alpha
-        // This matches what dotnet-serve enforces via CORS headers
-        var contextAttributes = {
-            alpha: false,  // No alpha channel - prevents white background blending issues
-            premultipliedAlpha: false,  // Don't premultiply alpha
-            antialias: true,
-            depth: true,
-            stencil: false,
-            preserveDrawingBuffer: false,
-            failIfMajorPerformanceCaveat: false
-        };
-        var canvas = document.getElementById('canvas');
-        // Get the existing WebGL context that sokol created (don't create a new one!)
-        var gl = canvas.getContext('webgl2', contextAttributes) || 
-                 canvas.getContext('webgl', contextAttributes);
-        if (gl) {
-            var depthBits = gl.getParameter(gl.DEPTH_BITS);
-            var alphaBits = gl.getParameter(gl.ALPHA_BITS);
-            console.log('WebGL depth bits:', depthBits);
-            console.log('WebGL alpha bits:', alphaBits);
-            console.log('WebGL premultiplied alpha:', gl.getContextAttributes().premultipliedAlpha);
-            if (depthBits === 0) {
-                console.warn('No depth buffer available in WebGL context!');
-            }
-        }
-    }, 1000); // Wait 1 second for sokol to initialize
-});
-</script>
+<!-- Do not call getContext on the canvas here: the first call decides the buffers (depth, stencil) the app gets. -->
 </body>
 </html>
