@@ -21,11 +21,15 @@ public final class SokolNotificationWorker extends Worker {
     @Override
     public Result doWork() {
         Data d = getInputData();
-        long expire = d.getLong("expire", 0);
-        // Doze or a battery saver ran this late: a stale reminder (e.g. at night) is dropped.
-        if (expire > 0 && System.currentTimeMillis() > expire * 1000L) return Result.success();
-        SokolNotifications.post(getApplicationContext(), d.getInt("id", 0), d.getString("title"),
+        Context c = getApplicationContext();
+        int id = d.getInt("id", 0);
+        // The app also has an alarm for it (SokolNotificationAlarm): shown by the first of the two.
+        boolean timely = d.getBoolean("timely", false);
+        if (timely && !SokolNotificationAlarm.claim(c, id, d.getLong("fire", 0))) return Result.success();
+        // Doze or a battery saver may have run this late: past its expiry it is dropped.
+        SokolNotifications.postInTime(c, id, d.getLong("expire", 0), d.getString("title"),
             d.getString("body"), d.getString("channel"), d.getString("icon"));
+        if (timely) SokolNotificationAlarm.arm(c);
         return Result.success();
     }
 }

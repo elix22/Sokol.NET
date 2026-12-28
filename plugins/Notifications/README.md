@@ -5,7 +5,7 @@ the app isn't running. No push service, no server, no SDK account — nothing le
 
 | Platform | Backend |
 |----------|---------|
-| Android 8+ (API 26) | WorkManager one-time work posts the notification (survives reboots and app updates; time approximate) |
+| Android 8+ (API 26) | WorkManager one-time work posts the notification (survives reboots and app updates; time approximate), or on time with an alarm (opt-in, below) |
 | iOS 15+ | `UNUserNotificationCenter` with a calendar trigger (fires on time, survives reboots) |
 | Desktop, Web | none — `Notifications.Available == false`, permission reads `Denied`, calls complete as no-ops |
 
@@ -34,10 +34,31 @@ Notifications.OpenSettings();                            // after a denial
 - **Text** comes from the app, already localized — the plugin holds none.
 - **Android timing:** Doze and battery savers can run the work late. Pass `expires` to drop a notification that
   would arrive too late (e.g. at night) instead of showing it.
+  For reminders that matter (a pill, a meeting) opt in to "On time on Android" below.
 - **The app in front:** iOS shows nothing while the app is in the foreground; Android shows it.
 - **`TakeOpened`:** check it at start and on every return to the foreground (`SAPP_EVENTTYPE_RESUMED`). Android
   delivers a tap on a running app through `onNewIntent`, which needs the `singleTask` `SokolNativeActivity`
   (`AndroidFullscreen`, the default).
+
+## On time on Android (opt-in)
+
+WorkManager may show a notification minutes late on an awake device, and much later on a sleeping one. An app whose
+reminders must come close to their time declares the plugin's alarm receiver in its own
+`platform/android/manifest/Providers.xml` (SokolApplicationBuilder puts that file into `<application>`):
+
+```xml
+<receiver android:name="com.sokol.notifications.SokolNotificationAlarm" android:exported="false">
+  <intent-filter>
+    <action android:name="android.intent.action.BOOT_COMPLETED"/>
+  </intent-filter>
+</receiver>
+```
+
+That is all: the C# API stays the same. Each notification then also has an `AlarmManager` alarm that works during
+Doze (`setAndAllowWhileIdle`: no permission, no exact-alarm policy); the alarm or the work shows it, whichever comes
+first, once. By Android's rules for such alarms it comes at most about 3 minutes late. Seen on a Galaxy Tab A8
+(Android 14): on the second, awake and in forced deep Doze; with WorkManager alone 41 s and 1 min 50 s late, awake.
+A maker's own battery saver, or a force stop of the app, can still hold it back. Without the receiver nothing changes.
 
 ## Permission
 

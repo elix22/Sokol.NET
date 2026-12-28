@@ -36,6 +36,7 @@ import java.util.concurrent.TimeUnit;
  * Scheduling is WorkManager one-time work: it survives reboots and app updates by itself, with no
  * boot receiver and no exact-alarm permission. The time is approximate (Doze may run it late),
  * which is why each request carries an expiry after which {@link SokolNotificationWorker} drops it.
+ * An app whose notifications must come close to their time opts in to {@link SokolNotificationAlarm}.
  * Everything the Worker needs travels in the request's input Data, so it runs without app code —
  * also when the app process was started only to run it.
  */
@@ -142,8 +143,11 @@ public final class SokolNotifications {
     public static void schedule(int id, long fireUnix, long expireUnix, String title, String body) {
         if (appContext == null) return;
         long delayMs = Math.max(0, fireUnix * 1000L - System.currentTimeMillis());
+        boolean timely = SokolNotificationAlarm.on(appContext);
         Data data = new Data.Builder()
             .putInt("id", id)
+            .putBoolean("timely", timely)
+            .putLong("fire", fireUnix)
             .putLong("expire", expireUnix)
             .putString("title", title)
             .putString("body", body)
@@ -158,11 +162,13 @@ public final class SokolNotifications {
             .addTag(TAG_ID + id)
             .build();
         WorkManager.getInstance(appContext).enqueueUniqueWork(TAG + "-" + id, ExistingWorkPolicy.REPLACE, req);
+        if (timely) SokolNotificationAlarm.add(appContext, id, fireUnix, expireUnix, title, body, channelName, smallIconAsset);
     }
 
     public static void cancel(int id) {
         if (appContext == null) return;
         WorkManager.getInstance(appContext).cancelUniqueWork(TAG + "-" + id);
+        if (SokolNotificationAlarm.on(appContext)) SokolNotificationAlarm.remove(appContext, id);
         NotificationManager nm = appContext.getSystemService(NotificationManager.class);
         if (nm != null) nm.cancel(TAG, id);
     }
@@ -171,6 +177,7 @@ public final class SokolNotifications {
         if (appContext == null) return;
         // By tag, never cancelAllWork(): other code in the app may use WorkManager too.
         WorkManager.getInstance(appContext).cancelAllWorkByTag(TAG);
+        if (SokolNotificationAlarm.on(appContext)) SokolNotificationAlarm.removeAll(appContext);
         NotificationManager nm = appContext.getSystemService(NotificationManager.class);
         if (nm == null) return;
         for (StatusBarNotification sbn : nm.getActiveNotifications())
@@ -229,7 +236,7 @@ public final class SokolNotifications {
         });
     }
 
-    // ── Shared with SokolNotificationWorker (may run without an activity) ─────────────────────
+    // ── Shared with SokolNotificationWorker and SokolNotificationAlarm (may run without an activity) ─────────────────────
 
     static void ensureChannel(Context c, String name) {
         if (c == null) return;
@@ -237,6 +244,12 @@ public final class SokolNotifications {
         if (nm == null) return;
         NotificationChannel ch = new NotificationChannel(CHANNEL_ID, name, NotificationManager.IMPORTANCE_DEFAULT);
         nm.createNotificationChannel(ch);   // creating an existing channel only updates its name
+    }
+
+    /** Posts it, unless it is past its expiry: a stale reminder (e.g. at night) is dropped. */
+    static void postInTime(Context c, int id, long expire, String title, String body, String channel, String iconAsset) {
+        if (expire > 0 && System.currentTimeMillis() > expire * 1000L) return;
+        post(c, id, title, body, channel, iconAsset);
     }
 
     static void post(Context c, int id, String title, String body, String channel, String iconAsset) {
