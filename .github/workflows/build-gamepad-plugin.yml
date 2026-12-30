@@ -1,0 +1,229 @@
+name: Build Gamepad Plugin
+
+# Builds plugins/Gamepad (sokol_gamepad) for every platform on every change to the plugin, and
+# commits the prebuilt outputs back to plugins/Gamepad/libs/ on main.
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'plugins/Gamepad/**'
+      - '!plugins/Gamepad/libs/**'
+      - '.github/workflows/build-gamepad-plugin.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'plugins/Gamepad/**'
+      - '!plugins/Gamepad/libs/**'
+      - '.github/workflows/build-gamepad-plugin.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows (x64)
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Setup CMake
+      uses: lukka/get-cmake@latest
+    - name: Build Release
+      shell: pwsh
+      run: .\plugins\Gamepad\scripts\build-windows.ps1 -BuildType Release -Architecture x64
+    - uses: actions/upload-artifact@v4
+      with:
+        name: gamepad-windows-x64
+        path: plugins/Gamepad/libs/windows/**/*
+        retention-days: 30
+
+  build-macos:
+    name: Build macOS (arm64 + X64)
+    runs-on: macos-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Setup CMake
+      uses: lukka/get-cmake@latest
+    - name: Build
+      run: ./plugins/Gamepad/scripts/build-macos.sh
+    - uses: actions/upload-artifact@v4
+      with:
+        name: gamepad-macos
+        path: plugins/Gamepad/libs/macos/**/*
+        retention-days: 30
+
+  build-ios:
+    name: Build iOS (${{ matrix.target }})
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        target: [device, simulator-arm64, simulator-x64]
+    steps:
+    - uses: actions/checkout@v4
+    - name: Setup CMake
+      uses: lukka/get-cmake@latest
+    - name: Build
+      run: ./plugins/Gamepad/scripts/build-ios.sh ${{ matrix.target }}
+    - name: Determine upload path
+      id: upload_path
+      run: |
+        case "${{ matrix.target }}" in
+          device)          echo "path=plugins/Gamepad/libs/ios/arm64" >> $GITHUB_OUTPUT ;;
+          simulator-arm64) echo "path=plugins/Gamepad/libs/ios/simulator-arm64" >> $GITHUB_OUTPUT ;;
+          simulator-x64)   echo "path=plugins/Gamepad/libs/ios/simulator-x64" >> $GITHUB_OUTPUT ;;
+        esac
+    - uses: actions/upload-artifact@v4
+      with:
+        name: gamepad-ios-${{ matrix.target }}
+        path: ${{ steps.upload_path.outputs.path }}/**/*
+        retention-days: 30
+
+  build-android:
+    name: Build Android (arm64-v8a, armeabi-v7a, x86_64)
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Setup Java
+      uses: actions/setup-java@v4
+      with:
+        distribution: 'temurin'
+        java-version: '17'
+    - name: Setup Android SDK
+      uses: android-actions/setup-android@v3
+      with:
+        packages: ''
+    - name: Install Android NDK
+      run: |
+        sdkmanager --install "ndk;27.2.12479018"
+        echo "ANDROID_NDK=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> $GITHUB_ENV
+    - name: Check the Java helper compiles against the platform
+      run: |
+        ANDROID_JAR="$ANDROID_SDK_ROOT/platforms/android-34/android.jar"
+        if [ ! -f "$ANDROID_JAR" ]; then sdkmanager --install "platforms;android-34"; fi
+        mkdir -p /tmp/gamepad-java
+        javac -source 17 -target 17 -classpath "$ANDROID_JAR" -d /tmp/gamepad-java \
+          plugins/Gamepad/platform/android/java/com/sokol/gamepad/SokolGamepad.java
+    - name: Build
+      run: ./plugins/Gamepad/scripts/build-android.sh
+    - name: Check 16 KB page alignment (Google Play, Android 15+ — 64-bit ABIs only, as the NDK flag)
+      run: |
+        READELF="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+        for so in plugins/Gamepad/libs/android/{arm64-v8a,x86_64}/release/libsokol_gamepad.so; do
+          align=$("$READELF" -l "$so" | awk '/LOAD/ {print $NF; exit}')
+          echo "$so: LOAD align $align"
+          [ "$align" = "0x4000" ] || { echo "::error::$so is not 16 KB aligned ($align)"; exit 1; }
+        done
+    - uses: actions/upload-artifact@v4
+      with:
+        name: gamepad-android
+        path: plugins/Gamepad/libs/android/**/*
+        retention-days: 30
+
+  build-web:
+    name: Build Web (Emscripten)
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Setup Emscripten
+      uses: mymindstorm/setup-emsdk@v14
+      with:
+        version: '3.1.56'
+    - name: Build
+      run: ./plugins/Gamepad/scripts/build-web.sh Release
+    - uses: actions/upload-artifact@v4
+      with:
+        name: gamepad-emscripten
+        path: plugins/Gamepad/libs/emscripten/**/*
+        retention-days: 30
+
+  build-linux:
+    name: Build Linux (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - { arch: X64, os: ubuntu-latest }
+          - { arch: Arm64, os: ubuntu-24.04-arm }
+    steps:
+    - uses: actions/checkout@v4
+    - name: Build
+      run: ./plugins/Gamepad/scripts/build-linux.sh
+    - uses: actions/upload-artifact@v4
+      with:
+        name: gamepad-linux-${{ matrix.arch }}
+        path: plugins/Gamepad/libs/linux/${{ matrix.arch }}/**/*
+        retention-days: 30
+
+  check-managed:
+    name: Compile the managed layer
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '10.0.x'
+    - name: Compile the managed layer for every platform symbol set
+      run: |
+        set -e
+        mkdir -p /tmp/gamepad-managed && cd /tmp/gamepad-managed
+        cat > gamepad.csproj <<'PROJ'
+        <Project Sdk="Microsoft.NET.Sdk">
+          <PropertyGroup>
+            <TargetFramework>net10.0</TargetFramework>
+            <Nullable>enable</Nullable>
+            <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+            <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+            <DefineConstants>$(DefineConstants);$(GamepadSymbols)</DefineConstants>
+          </PropertyGroup>
+          <ItemGroup>
+            <Compile Include="$(GITHUB_WORKSPACE)/plugins/Gamepad/managed/*.cs" />
+          </ItemGroup>
+        </Project>
+        PROJ
+        for SYMS in "" "__LINUX__" "__WINDOWS__" "__MACOS__" "__ANDROID__" "__IOS__" "WEB"; do
+          echo "=== DefineConstants: '${SYMS:-<none>}'"
+          dotnet build -c Release -p:GamepadSymbols="$SYMS" --nologo -v q
+        done
+
+  commit-libs:
+    name: Commit the libraries
+    needs: [build-windows, build-macos, build-ios, build-android, build-web, build-linux, check-managed]
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    steps:
+    - name: Download the artifacts
+      uses: actions/download-artifact@v4
+      with:
+        path: artifacts
+    - name: Commit the libraries
+      run: |
+        git clone https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git repo
+        cd repo
+        git config user.name "github-actions[bot]"
+        git config user.email "github-actions[bot]@users.noreply.github.com"
+        mkdir -p plugins/Gamepad/libs/windows plugins/Gamepad/libs/macos plugins/Gamepad/libs/android plugins/Gamepad/libs/emscripten \
+                 plugins/Gamepad/libs/linux/X64 plugins/Gamepad/libs/linux/Arm64 \
+                 plugins/Gamepad/libs/ios/arm64 plugins/Gamepad/libs/ios/simulator-arm64 plugins/Gamepad/libs/ios/simulator-x64
+        cp -r ../artifacts/gamepad-windows-x64/*          plugins/Gamepad/libs/windows/
+        cp -r ../artifacts/gamepad-macos/*                plugins/Gamepad/libs/macos/
+        cp -r ../artifacts/gamepad-ios-device/*           plugins/Gamepad/libs/ios/arm64/
+        cp -r ../artifacts/gamepad-ios-simulator-arm64/*  plugins/Gamepad/libs/ios/simulator-arm64/
+        cp -r ../artifacts/gamepad-ios-simulator-x64/*    plugins/Gamepad/libs/ios/simulator-x64/
+        cp -r ../artifacts/gamepad-android/*              plugins/Gamepad/libs/android/
+        cp -r ../artifacts/gamepad-emscripten/*           plugins/Gamepad/libs/emscripten/
+        cp -r ../artifacts/gamepad-linux-X64/*            plugins/Gamepad/libs/linux/X64/
+        cp -r ../artifacts/gamepad-linux-Arm64/*          plugins/Gamepad/libs/linux/Arm64/
+        LIBS="plugins/Gamepad/libs"
+        if [ -z "$(git status --porcelain $LIBS)" ]; then
+          echo "No sokol_gamepad library change to commit"
+          exit 0
+        fi
+        git add $LIBS
+        git commit -m "Auto-update built sokol_gamepad libraries [skip ci]" \
+                   -m "Generated from commit: ${{ github.sha }}" \
+                   -m "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        git pull --rebase origin main
+        git push origin main
+        echo "✓ Committed sokol_gamepad libraries"

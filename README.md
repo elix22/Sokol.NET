@@ -104,6 +104,7 @@ managed C# source, native backend, build scripts and README, builds into its own
 - **Ads**: AdMob interstitials and rewarded ads with UMP consent — Android, iOS
 - **Billing**: One-time and consumable in-app purchases (Google Play Billing / StoreKit 2) — Android, iOS
 - **Speech**: Platform text-to-speech with offline-voice detection — Android, iOS, macOS, Windows, Linux, Web
+- **Gamepad**: Game controllers with sticks, analog triggers, rumble and battery — Android, iOS, macOS, Windows, Linux, Web
 - **Links**: Open a link with the system handler (browser, mail app) — Android, iOS, macOS, Windows, Linux, Web
 - **IncomingLinks**: Receive the link that opened the app (App Links, custom URL schemes) — Android
 - **AppUpdate**: Google Play In-App Updates (flexible flow) — Android
@@ -189,6 +190,7 @@ Samples for [sokol_gp](https://github.com/edubart/sokol_gp) — a minimal, effic
 ### UI & Integration
 - **[GUIDemo](examples/GUIDemo)** ⚠️ *Work in progress* — Interactive showcase for **Sokol.GUI**, a custom immediate-style retained-mode UI framework built on Sokol.NET. Demonstrates 16 feature tabs: widgets, theming, MVVM/MVC data binding, animations, XML markup, docking, drag-and-drop, bi-directional text, colour picker, property grid, and more. Targets Desktop, Android, and iOS.
 - **[cimgui](examples/cimgui)** - Dear ImGui integration
+- **[gamepad](examples/gamepad)** - Shows every button, stick and trigger of the connected game controllers (Gamepad plugin)
 - **[imgui_usercallback](examples/imgui_usercallback)** - Custom ImGui rendering
 
 ### Camera & Hardware
