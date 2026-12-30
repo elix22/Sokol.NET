@@ -3098,7 +3098,7 @@ KeyAlias={keystoreInfo.KeyAlias}
             // ANativeActivity_onCreate resets sokol_app and runs init again while sokol_gfx is still set up → sg_setup
             // asserts "!_sg.valid" (SIGABRT). singleTask hands such a launch to the running instance instead.
             manifest.AppendLine("              android:launchMode=\"singleTask\"");
-            manifest.AppendLine("              android:configChanges=\"orientation|keyboardHidden|screenSize|screenLayout\"");
+            manifest.AppendLine("              android:configChanges=\"orientation|keyboard|keyboardHidden|navigation|screenSize|screenLayout\"");
             // stateAlwaysHidden: the app opens the IME ONLY through SokolNativeActivity.showKeyboard(true).
             // The hidden capture EditText is the sole focusable view in the hierarchy, and a device whose
             // IME policy opens the keyboard for the focused input at window attach (EMUI/Huawei, API 26)
