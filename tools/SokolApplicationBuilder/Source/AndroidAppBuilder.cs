@@ -635,6 +635,10 @@ namespace SokolApplicationBuilder
                 content = System.Text.RegularExpressions.Regex.Replace(content, @"targetSdk\s+\d+", $"targetSdk {gradleTargetSdk}");
                 content = System.Text.RegularExpressions.Regex.Replace(content, @"-DANDROID_PLATFORM=android-\d+", $"-DANDROID_PLATFORM=android-{gradleMinSdk}");
 
+                // Package only the architectures the project is built for (AndroidAbis)
+                string abiFilters = string.Join(", ", SupportedArchitectures().Select(a => $"'{a.abiName}'"));
+                content = System.Text.RegularExpressions.Regex.Replace(content, @"abiFilters\s+'[^\r\n]*", $"abiFilters {abiFilters}");
+
                 // Update versionCode and versionName from Directory.Build.props
                 string versionCode = androidProperties.GetValueOrDefault("AndroidVersionCode", "1");
                 string versionName = androidProperties.GetValueOrDefault("AppVersion", "1.0");
@@ -1175,6 +1179,21 @@ namespace SokolApplicationBuilder
         };
 
         /// <summary>
+        /// The architectures this project is built for: all three, or those that &lt;AndroidAbis&gt; in
+        /// Directory.Build.props names (semicolon-separated), for a project with a native library that
+        /// has no build for the others.
+        /// </summary>
+        private (string runtimeId, string abiName)[] SupportedArchitectures()
+        {
+            string[] named = androidProperties.GetValueOrDefault("AndroidAbis", "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (named.Length == 0) return AllArchitectures;
+
+            string[] unknown = named.Except(AllArchitectures.Select(a => a.abiName)).ToArray();
+            if (unknown.Length > 0) throw new Exception($"AndroidAbis in Directory.Build.props names an unknown ABI: {string.Join(", ", unknown)}");
+            return AllArchitectures.Where(a => named.Contains(a.abiName)).ToArray();
+        }
+
+        /// <summary>
         /// Gradle argument that narrows the APK to the same ABIs <c>--device-archs</c> narrowed the
         /// .NET publish to. Returns "" when nothing was narrowed (and therefore for every AAB).
         ///
@@ -1191,7 +1210,7 @@ namespace SokolApplicationBuilder
         private string GetGradleAbiFilterArg()
         {
             var abis = GetTargetArchitectures().Select(a => a.abiName).Distinct().ToArray();
-            if (abis.Length == 0 || abis.Length == AllArchitectures.Length) return "";
+            if (abis.Length == 0 || abis.Length == SupportedArchitectures().Length) return "";
 
             string list = string.Join(",", abis);
             Log.LogMessage(MessageImportance.High, $"\U0001F4E6 --device-archs: restricting the APK to {list}");
@@ -1246,13 +1265,13 @@ namespace SokolApplicationBuilder
             // and which then simply has no build for those phones. --device-archs is a local
             // iteration shortcut, so it is ignored outright for a bundle build.
             if (!opts.DeviceArchs || string.Equals(opts.SubTask, "aab", StringComparison.OrdinalIgnoreCase))
-                return AllArchitectures;
+                return SupportedArchitectures();
 
             string adbPath = FindAdbPath();
             if (string.IsNullOrEmpty(adbPath))
             {
                 Log.LogMessage(MessageImportance.High, "⚠️  adb not found – building all architectures");
-                return AllArchitectures;
+                return SupportedArchitectures();
             }
 
             // Collect target device IDs
@@ -1280,14 +1299,14 @@ namespace SokolApplicationBuilder
                 catch (Exception ex)
                 {
                     Log.LogMessage(MessageImportance.High, $"⚠️  Failed to enumerate Android devices: {ex.Message} – building all architectures");
-                    return AllArchitectures;
+                    return SupportedArchitectures();
                 }
             }
 
             if (targetDeviceIds.Count == 0)
             {
                 Log.LogMessage(MessageImportance.High, "⚠️  No connected Android devices found – building all architectures");
-                return AllArchitectures;
+                return SupportedArchitectures();
             }
 
             // Union of primary ABIs across all target devices.
@@ -1319,11 +1338,11 @@ namespace SokolApplicationBuilder
             if (requiredAbis.Count == 0)
             {
                 Log.LogMessage(MessageImportance.High, "⚠️  Could not determine device ABI(s) – building all architectures");
-                return AllArchitectures;
+                return SupportedArchitectures();
             }
 
             // armeabi devices are covered by the linux-bionic-arm (armeabi-v7a) build
-            var filtered = AllArchitectures
+            var filtered = SupportedArchitectures()
                 .Where(a => requiredAbis.Contains(a.abiName) ||
                             (a.abiName == "armeabi-v7a" && requiredAbis.Contains("armeabi")))
                 .ToArray();
@@ -1332,10 +1351,10 @@ namespace SokolApplicationBuilder
             {
                 Log.LogMessage(MessageImportance.High,
                     $"⚠️  No architecture match for device ABI(s) [{string.Join(", ", requiredAbis)}] – building all architectures");
-                return AllArchitectures;
+                return SupportedArchitectures();
             }
 
-            var skipped = AllArchitectures.Except(filtered).Select(a => a.abiName);
+            var skipped = SupportedArchitectures().Except(filtered).Select(a => a.abiName);
             Log.LogMessage(MessageImportance.High,
                 $"🎯 Device ABI filter: building [{string.Join(", ", filtered.Select(a => a.abiName))}], skipping [{string.Join(", ", skipped)}]");
             return filtered;

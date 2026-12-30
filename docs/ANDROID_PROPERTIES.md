@@ -37,6 +37,17 @@ When building for Android, SokolApplicationBuilder automatically:
 - All native libraries are automatically built with 16KB alignment (`-Wl,-z,max-page-size=16384`)
 - System libraries (like `libc++_shared.so`) from NDK 27+ are properly aligned for 16KB pages
 
+### Architectures
+
+By default an app is built for `arm64-v8a`, `armeabi-v7a` and `x86_64`. A project with a native library
+that has no build for one of them names those it does have, semicolon-separated:
+
+```xml
+<AndroidAbis>arm64-v8a;x86_64</AndroidAbis>
+```
+
+Only these are compiled and packaged, into an APK and an AAB alike. `--device-archs` narrows them further.
+
 ### Permissions
 
 Specify Android permissions as a semicolon-separated list:
