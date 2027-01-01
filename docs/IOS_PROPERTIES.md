@@ -92,6 +92,18 @@ Organize iOS properties in a dedicated PropertyGroup section in your `Directory.
 
 ---
 
+### IOSAssetsFolder
+**Type:** String (folder, relative to the project)  
+**Default:** `Assets`  
+**Description:** The folder whose contents go into the app bundle instead of `Assets`. For a project whose build prepares its assets for iOS, for example with textures compressed for the GPU. The folder must exist once the project has been published.
+
+**Example:**
+```xml
+<IOSAssetsFolder>obj/ios-assets</IOSAssetsFolder>
+```
+
+---
+
 ### IOSDevelopmentTeam
 **Type:** String  
 **Default:** (empty)  

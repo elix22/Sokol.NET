@@ -86,6 +86,7 @@ namespace SokolApplicationBuilder
         private string iOSMinVersion = "15.0";
         private string iOSScreenOrientation = "both";
         private bool iOSRequiresFullScreen = false;
+        private string iOSAssetsFolder = ""; // <IOSAssetsFolder>: packed instead of the project's Assets
         private bool iOSStatusBarHidden = false;
         // Launch screen background (#RRGGBB) from <IOSLaunchScreenColor>; empty = the system background
         private string iOSLaunchScreenColor = string.Empty;
@@ -710,6 +711,17 @@ namespace SokolApplicationBuilder
                 string bundleDisplayName = string.IsNullOrEmpty(EffectiveDisplayName)
                     ? $"{sanitizedProjectName} iOS App"
                     : EffectiveDisplayName;
+
+                // The assets folder, relative to the project. Optional: for a project whose build prepares its assets for iOS
+                if (!string.IsNullOrEmpty(iOSAssetsFolder))
+                {
+                    if (!Directory.Exists(Path.Combine(iosDir, "..", iOSAssetsFolder)))
+                    {
+                        Log.LogError($"❌ IOSAssetsFolder: {iOSAssetsFolder} does not exist in the project");
+                        return false;
+                    }
+                    content = content.Replace("${CMAKE_CURRENT_SOURCE_DIR}/../Assets\"", $"${{CMAKE_CURRENT_SOURCE_DIR}}/../{iOSAssetsFolder}\"");
+                }
 
                 content = content.Replace("TEMPLATE_BUNDLE_DISPLAY_NAME", bundleDisplayName);
                 content = content.Replace("TEMPLATE_BUNDLE_ID", cmakeBundleId);
@@ -1653,6 +1665,14 @@ namespace SokolApplicationBuilder
                     if (displayNameElement != null && !string.IsNullOrEmpty(displayNameElement.Value))
                     {
                         iOSDisplayName = displayNameElement.Value;
+                        propertyCount++;
+                    }
+
+                    // iOS assets folder (optional, packed instead of Assets)
+                    var assetsFolderElement = propertyGroup.Element("IOSAssetsFolder");
+                    if (assetsFolderElement != null && !string.IsNullOrEmpty(assetsFolderElement.Value))
+                    {
+                        iOSAssetsFolder = assetsFolderElement.Value;
                         propertyCount++;
                     }
 
